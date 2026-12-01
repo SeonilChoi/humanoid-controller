@@ -23,3 +23,12 @@ add_executable(example_dualsense src/hardware/joy/example_dualsense.cpp)
 target_link_libraries(example_dualsense PRIVATE joy)
 add_executable(example_sysid src/hardware/motor/example_sysid.cpp)
 target_link_libraries(example_sysid PRIVATE motor yaml-cpp)
+
+# Hip roll static compliance test (config/sysid/hiproll_static.yaml, tools/hiproll_static/README.md).
+# The git commit is written into every run's meta.json.
+execute_process(COMMAND git describe --always --dirty --abbrev=12
+                WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                OUTPUT_VARIABLE HIPROLL_GIT_HASH OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+add_executable(example_hiproll_static src/hardware/motor/example_hiproll_static.cpp)
+target_link_libraries(example_hiproll_static PRIVATE motor sensor yaml-cpp)
+target_compile_definitions(example_hiproll_static PRIVATE HIPROLL_GIT_HASH="${HIPROLL_GIT_HASH}")

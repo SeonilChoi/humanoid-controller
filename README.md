@@ -106,6 +106,7 @@ After a successful build, you will find these programs:
 - `build/examples/example_xsens` — test the Xsens IMU
 - `build/examples/example_imu` — test every IMU in a sensor config (Xsens, iAHRS, several at once)
 - `build/examples/example_dualsense` — test the joystick
+- `build/examples/example_hiproll_static` — hip roll static compliance test on the jig (`tools/hiproll_static/README.md`; `--dry-run` without hardware)
 - `build/ARTI-H1` — run the robot
 
 Run the commands from `build/`. Press `Ctrl+C` to stop.
