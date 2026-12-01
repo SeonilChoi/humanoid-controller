@@ -88,8 +88,8 @@ void append_rotation(const Eigen::Matrix3d& value, std::vector<double>& vector) 
 
 } // namespace
 
-robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_file)
-    : robot::Robot(config_file) {
+robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_file, bool sensors_only)
+    : robot::Robot(config_file, sensors_only) {
     const bool model_override = !model_file.empty() && model_file != model_file_;
     if (!model_file.empty()) model_file_ = model_file;
     std::cout << "[ArtiH1] policy model: " << model_file_ << std::endl;
@@ -220,7 +220,7 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
               << (target_rate_limit_ > 0.0 ? std::to_string(target_rate_limit_) + " rad/s" : std::string("off"))
               << std::endl;
     // Walking PD gains: motor.yaml 'kp' / 'kd' per motor (driver units, the real robot gains).
-    for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
+    for (std::size_t i = 0; i < NUM_JOINTS && motor_manager_; ++i) {
         policy_kp_[i] = motor_manager_->gains(static_cast<uint8_t>(i)).kp;
         policy_kd_[i] = motor_manager_->gains(static_cast<uint8_t>(i)).kd;
     }
@@ -242,7 +242,26 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
     if (policy["stick_deadzone"]) stick_deadzone_ = policy["stick_deadzone"].as<double>();
 
     const YAML::Node log_file = YAML::LoadFile(config_file)["log_file"];
-    if (log_file && !log_file.as<std::string>().empty()) {
+    if (sensors_only && log_file && !log_file.as<std::string>().empty()) {
+        // IMU test: <log_file>_imu_YYYYmmdd_HHMMSS.csv, one column group per IMU in robot.yaml 'sensors'
+        char stamp[32];
+        const std::time_t now = std::time(nullptr);
+        std::strftime(stamp, sizeof(stamp), "_imu_%Y%m%d_%H%M%S.csv", std::localtime(&now));
+        const std::string path = log_file.as<std::string>() + stamp;
+        imu_test_log_ = std::fopen(path.c_str(), "w");
+        if (imu_test_log_ == nullptr) {
+            std::cerr << "[ArtiH1] Cannot open log file " << path << ", logging disabled." << std::endl;
+        } else {
+            std::fprintf(imu_test_log_, "t");
+            for (const auto& sensor : sensors_) {
+                const char* n = sensor.name.c_str();
+                std::fprintf(imu_test_log_, ",%s_qw,%s_qx,%s_qy,%s_qz,%s_gx,%s_gy,%s_gz,%s_ax,%s_ay,%s_az,%s_temp",
+                             n, n, n, n, n, n, n, n, n, n, n);
+            }
+            std::fprintf(imu_test_log_, "\n");
+            std::cout << "[ArtiH1] IMU test log: " << path << std::endl;
+        }
+    } else if (log_file && !log_file.as<std::string>().empty()) {
         // <log_file>_YYYYmmdd_HHMMSS.csv, so runs never overwrite each other; a model picked on the command line
         // (--ppo / --model) adds its file name: <log_file>_<model>_YYYYmmdd_HHMMSS.csv
         std::string prefix = log_file.as<std::string>();
@@ -301,6 +320,57 @@ robot::ArtiH1::~ArtiH1() {
         std::fclose(log_file_);
         log_file_ = nullptr;
     }
+    if (imu_test_log_ != nullptr) {
+        std::fclose(imu_test_log_);
+        imu_test_log_ = nullptr;
+    }
+}
+
+void robot::ArtiH1::imu_test_step() {
+    const auto now = std::chrono::steady_clock::now();
+    if (imu_test_data_.empty()) imu_test_start_ = now;
+    imu_test_data_.resize(sensors_.size());
+
+    for (std::size_t i = 0; i < sensors_.size(); ++i) {
+        imu_test_data_[i] = sensor_interface::imu_data_t{};
+        if (sensor_manager_->is<sensor_interface::Imu>(sensors_[i].index)) {
+            sensor_manager_->sensor<sensor_interface::Imu>(sensors_[i].index).read(imu_test_data_[i]);
+        }
+    }
+
+    if (imu_test_log_ == nullptr) return;
+    std::fprintf(imu_test_log_, "%.4f", std::chrono::duration<double>(now - imu_test_start_).count());
+    for (const auto& d : imu_test_data_) {
+        for (const double v : d.orientation) std::fprintf(imu_test_log_, ",%.8g", v);
+        for (const double v : d.angular_velocity) std::fprintf(imu_test_log_, ",%.7g", v);
+        for (const double v : d.linear_acceleration) std::fprintf(imu_test_log_, ",%.7g", v);
+        std::fprintf(imu_test_log_, ",%.2f", d.temperature);
+    }
+    std::fprintf(imu_test_log_, "\n");
+}
+
+void robot::ArtiH1::print_imu_test() const {
+    constexpr double DEG = 180.0 / PI;
+    constexpr double kMovingRate = 30.0;   // deg/s: turning a sensor by hand is far above this, still noise far below
+
+    std::printf("\n[imu-test] %-12s idx  roll    pitch   yaw (deg) | gyro (deg/s)          |gyro| | |acc| m/s^2  temp\n", "name");
+    for (std::size_t i = 0; i < imu_test_data_.size(); ++i) {
+        const auto& d = imu_test_data_[i];
+        const Eigen::Quaterniond q(d.orientation[0], d.orientation[1], d.orientation[2], d.orientation[3]);
+        double roll = 0.0, pitch = 0.0, yaw = 0.0;
+        if (q.norm() > 0.5) {
+            const Eigen::Matrix3d r = q.normalized().toRotationMatrix();
+            roll = std::atan2(r(2, 1), r(2, 2)) * DEG;
+            pitch = -std::asin(std::clamp(r(2, 0), -1.0, 1.0)) * DEG;
+            yaw = std::atan2(r(1, 0), r(0, 0)) * DEG;
+        }
+        const Eigen::Vector3d w(d.angular_velocity[0] * DEG, d.angular_velocity[1] * DEG, d.angular_velocity[2] * DEG);
+        const Eigen::Vector3d a(d.linear_acceleration[0], d.linear_acceleration[1], d.linear_acceleration[2]);
+        std::printf("[imu-test] %-12s %3u  %+7.2f %+7.2f %+7.2f | %+7.1f %+7.1f %+7.1f %6.1f | %6.3f      %5.1f%s\n",
+                    sensors_[i].name.c_str(), sensors_[i].index, roll, pitch, yaw, w.x(), w.y(), w.z(), w.norm(),
+                    a.norm(), d.temperature, w.norm() > kMovingRate ? "  <== MOVING" : "");
+    }
+    std::fflush(stdout);
 }
 
 void robot::ArtiH1::print_observation() const {

@@ -19,7 +19,7 @@ void on_sigint(int) { running = 0; }
 int main(int argc, char* argv[])
 {
     const auto usage = [&]() {
-        std::cerr << "Usage: " << argv[0] << " <config_file> [--ppo | --model <file.onnx>] [--observe | --no-torque | --blind-imu] [--imu-calib | --no-imu-calib]" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " <config_file> [--ppo | --model <file.onnx>] [--observe | --no-torque | --blind-imu] [--imu-calib | --no-imu-calib] [--no-homing]" << std::endl;
         std::cerr << "  --ppo        run the RL-only (PPO) policy: robot.yaml ppo_model_file instead of model_file (AMP)" << std::endl;
         std::cerr << "  --model F    run the ONNX policy F instead of robot.yaml model_file (same obs / q_des interface)" << std::endl;
         std::cerr << "  --observe    home, stand in the default pose and print the observation at 5 Hz (no policy)" << std::endl;
@@ -30,6 +30,9 @@ int main(int argc, char* argv[])
         std::cerr << "  --imu-calib  IMU stabilisation after standing up: gyro bias average (policy.imu_still_time, 10 s if 0) and" << std::endl;
         std::cerr << "               wait until the IMU roll / pitch agrees with the accelerometer (keep the robot still)" << std::endl;
         std::cerr << "  --no-imu-calib  skip the IMU stabilisation (no gyro bias removal). Default: policy.imu_still_time in the yaml" << std::endl;
+        std::cerr << "  --no-homing  IMU test only: the motor ports and the joystick are NOT opened (no homing, no torque, no policy);" << std::endl;
+        std::cerr << "               every IMU in robot.yaml 'sensors' is logged at policy.control_dt and printed at 5 Hz" << std::endl;
+        std::cerr << "               (the rotating one is marked). No IMU stabilisation in this mode." << std::endl;
     };
     if (argc < 2) {
         usage();
@@ -41,6 +44,7 @@ int main(int argc, char* argv[])
     bool observe = false;
     bool blind_imu = false;
     bool no_torque = false;
+    bool no_homing = false;
     int imu_calib = -1;   // -1 = yaml (policy.imu_still_time), 0 = off, 1 = on
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -49,6 +53,8 @@ int main(int argc, char* argv[])
         } else if (arg == "--no-torque") {
             no_torque = true;
             observe = true;   // same loop as --observe, no policy
+        } else if (arg == "--no-homing") {
+            no_homing = true;
         } else if (arg == "--imu-calib") {
             imu_calib = 1;
         } else if (arg == "--no-imu-calib") {
@@ -72,6 +78,26 @@ int main(int argc, char* argv[])
     }
 
     std::signal(SIGINT, on_sigint);
+
+    if (no_homing) {
+        // IMU test: only the sensors are opened, so nothing here can command a motor
+        robot::ArtiH1 robot(config_file, model_file, true);
+        std::cout << "[main] --no-homing: IMU test only. Motors and joystick are not opened"
+                  << (no_torque ? " (--no-torque has no effect)" : "")
+                  << (imu_calib == 1 ? "; --imu-calib is ignored" : "") << ". Ctrl+C to stop." << std::endl;
+        robot.start();
+        const auto kPeriod = std::chrono::microseconds(std::llround(robot.control_dt() * 1e6));
+        const int print_every = std::max(1, static_cast<int>(std::lround(0.2 / robot.control_dt())));
+        auto next_wakeup = std::chrono::steady_clock::now();
+        for (int tick = 0; running; ++tick) {
+            robot.imu_test_step();
+            if (tick % print_every == 0) robot.print_imu_test();
+            next_wakeup += kPeriod;
+            std::this_thread::sleep_until(next_wakeup);
+        }
+        robot.stop();
+        return 0;
+    }
 
     robot::ArtiH1 robot(config_file, model_file);
 

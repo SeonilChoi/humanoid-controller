@@ -103,7 +103,8 @@ After a successful build, you will find these programs:
 - `build/examples/example_unitree` — test Unitree motors
 - `build/examples/example_cubemars` — test Cubemars motors
 - `build/examples/example_dynamixel` — test Dynamixel motors
-- `build/examples/example_xsens` — test the IMU
+- `build/examples/example_xsens` — test the Xsens IMU
+- `build/examples/example_imu` — test every IMU in a sensor config (Xsens, iAHRS, several at once)
 - `build/examples/example_dualsense` — test the joystick
 - `build/ARTI-H1` — run the robot
 
@@ -123,6 +124,22 @@ cd ~/humanoid_controller/build
 cd ~/humanoid_controller/build
 ./examples/example_xsens ../config/hardware/sensor/xsens_mti.yaml
 ```
+
+iAHRS IMUs (`type: iahrs`, USB serial, ASCII protocol of
+[iahrs_driver_ros2](https://github.com/SeonilChoi/iahrs_driver_ros2)) and several IMUs at once:
+```bash
+./examples/example_imu ../config/hardware/sensor/iahrs.yaml       # two iAHRS
+./examples/example_imu ../config/hardware/sensor/multi_imu.yaml   # Xsens + two iAHRS
+```
+Every entry in `sensors:` gets its own index and its own thread; a sensor that fails stops alone.
+The iAHRS output uses the Xsens units and axes (quaternion w x y z, rad/s, m/s^2 with gravity, deg C).
+One iAHRS update polls `q`, `g`, `a` (and `t` every 100th update) and takes about 11 ms at 115200 baud,
+so use `period: 10000` or more. The driver reopens the port after an unplug.
+The CP2102 adapters of the iAHRS all report serial `0001`, so the udev rules name them by USB port
+(`/dev/iAHRS0` = port 1-1.2, `/dev/iAHRS1` = port 1-1.3, `/dev/iAHRS2` = port 1-1.1, `/dev/iAHRS3` = port 1-1.4). Keep each IMU on its port, or edit `KERNELS` in
+`requirements/udev-rules.sh` (`udevadm info -q property -n /dev/ttyUSBx | grep ID_PATH`).
+To use an iAHRS as the robot's body IMU, set the `imu_body` index in `config/robot/ARTI-H1/sensor.yaml` to an
+`iahrs` entry (the iAHRS has no gyro bias command; `--imu-calib` still averages the bias in the controller).
 
 ### Joystick test
 
@@ -177,6 +194,13 @@ so that every joint sits at its zero (URDF zero), and keep it still. Every 0.5 s
 reading (should be 0 on the jig), the motor id, its homing_offset now -> suggested (offset - reading), and right - left
 per joint pair. Copy the suggestions into motor.yaml once the numbers are steady, then home again and re-check (the
 readings should be near 0). Ctrl+C stops.
+
+**IMU test without motors** (`--no-homing`): the motor ports and the joystick are never opened (no homing, no torque,
+no policy). Every IMU in the robot yaml `sensors` list is logged at `policy.control_dt` to `<log_file>_imu_<stamp>.csv`
+and printed at 5 Hz (roll / pitch / yaw, gyro, |acc|, temperature); an IMU rotating faster than 30 deg/s is marked
+`<== MOVING`, so turning one sensor by hand shows its name and index. `robot_olaf_exp.yaml` is `robot_olaf.yaml` with
+the Xsens plus four iAHRS IMUs (`sensor_exp.yaml`; the policy still uses only `imu_body`):
+`./ARTI-H1 ../config/robot/ARTI-H1/robot_olaf_exp.yaml --no-imu-calib --no-torque --no-homing`
 
 **Branch `arti-h1-olaf`**: the Olaf method (arXiv 2512.16705; training project
 [ARTI-H1-Olaf](https://github.com/SeonilChoi/ARTI-H1-Olaf)) on the KB robot, with separate walking and standing

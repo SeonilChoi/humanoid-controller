@@ -25,7 +25,8 @@ namespace robot {
 class ArtiH1 : public Robot {
 public:
     // model_file: ONNX policy to run instead of robot.yaml model_file (main.cpp --ppo / --model); empty = robot.yaml.
-    explicit ArtiH1(const std::string& config_file, const std::string& model_file = "");
+    // sensors_only (main.cpp --no-homing): no motors / joystick, only the IMU test below can run.
+    explicit ArtiH1(const std::string& config_file, const std::string& model_file = "", bool sensors_only = false);
 
     virtual ~ArtiH1();
 
@@ -64,6 +65,14 @@ public:
     void update_limp_stats();
 
     void print_limp_report() const;
+
+    // IMU test (main.cpp --no-homing): reads every IMU listed under robot.yaml 'sensors' (imu_body and any extra one,
+    // e.g. iAHRS). imu_test_step() logs all of them to <log_file>_imu_<stamp>.csv every call; print_imu_test() prints
+    // one line per IMU (roll / pitch / yaw, gyro, accel, temperature) and marks the IMU that is rotating, so turning one
+    // sensor by hand shows which name / index it is.
+    void imu_test_step();
+
+    void print_imu_test() const;
 
 private:
     void home(uint8_t index);
@@ -187,6 +196,10 @@ private:
     // Runtime log (robot.yaml 'log_file', empty = off): one CSV row per control step with the observation, the ONNX
     // outputs, the motor states and the raw IMU, so a real run can be replayed / compared with the simulator.
     std::FILE* log_file_{nullptr};
+
+    std::FILE* imu_test_log_{nullptr};
+    std::chrono::steady_clock::time_point imu_test_start_{};
+    std::vector<sensor_interface::imu_data_t> imu_test_data_;
 
     std::chrono::steady_clock::time_point log_start_{};
 
