@@ -1,0 +1,32 @@
+# Xsens MTi and four iAHRS IMUs at the same time. Every sensor runs in its own thread.
+sensors:
+  - index: 0
+    sensor: imu
+    type: xsens_mti
+    device: /dev/Xsens
+    baudrate: 115200
+    period: 1000
+  - index: 1
+    sensor: imu
+    type: iahrs
+    device: /dev/iAHRS0
+    baudrate: 115200
+    period: 10000
+  - index: 2
+    sensor: imu
+    type: iahrs
+    device: /dev/iAHRS1
+    baudrate: 115200
+    period: 10000
+  - index: 3
+    sensor: imu
+    type: iahrs
+    device: /dev/iAHRS2
+    baudrate: 115200
+    period: 10000
+  - index: 4
+    sensor: imu
+    type: iahrs
+    device: /dev/iAHRS3
+    baudrate: 115200
+    period: 10000

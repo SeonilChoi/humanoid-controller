@@ -37,7 +37,9 @@ cd ~/humanoid_controller_olaf/build
 ```
 그 밖의 옵션: `--imu-calib` / `--no-imu-calib`(기본은 `policy.imu_still_time: 10` s 동안 자이로 바이어스와 자세 수렴),
 `--blind-imu`, `--model <onnx>`, `--no-torque`(호밍 후 양쪽 다리 모두 힘을 풀어, 지그에 올려 관절 영점에 맞추고
-모터별 추천 `homing_offset`을 읽는다; README). Ctrl+C로 멈추면 로그가 저장된다.
+모터별 추천 `homing_offset`을 읽는다; README), `--no-homing`(IMU 테스트만: 모터 포트와 조이스틱을 아예 열지 않고, yaml
+`sensors`의 모든 IMU를 `<log_file>_imu_<stamp>.csv`에 기록하고 출력하며, 회전 중인 IMU를 표시한다;
+`robot_olaf_exp.yaml` = robot_olaf.yaml + iAHRS IMU 4개, 정책은 사용하지 않음). Ctrl+C로 멈추면 로그가 저장된다.
 
 스틱: WALK 왼쪽 스틱 = 경로 vx / vy, 오른쪽 스틱 좌우 = 회전(vx −0.12..0.15 m/s, vy ±0.068 m/s, wz ±0.4 rad/s,
 학습과 같이 참조 키 범위로 투영). STAND 왼쪽 스틱 = 몸통 pitch / roll, 오른쪽 스틱 = 몸통 yaw / 높이(dz −3..+1.5 cm).

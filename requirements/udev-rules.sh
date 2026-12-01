@@ -6,6 +6,11 @@ ACTION=="add", KERNEL=="ttyACM*", SUBSYSTEM=="tty", ATTRS{idVendor}=="16d0", ATT
 KERNEL=="ttyUSB*", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6014", ATTRS{serial}=="FTBW2W11", MODE="0666", SYMLINK+="Unitree"
 KERNEL=="ttyUSB*", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6014", ATTRS{serial}=="FTBENY4L", MODE="0666", SYMLINK+="Dynamixel"
 KERNEL=="ttyUSB*", ATTRS{idVendor}=="2639", MODE="0666", SYMLINK+="Xsens"
+# iAHRS IMUs (CP2102, all with serial 0001): named by USB port, so keep each IMU on its port.
+KERNEL=="ttyUSB*", KERNELS=="1-1.2", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS0"
+KERNEL=="ttyUSB*", KERNELS=="1-1.3", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS1"
+KERNEL=="ttyUSB*", KERNELS=="1-1.1", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS2"
+KERNEL=="ttyUSB*", KERNELS=="1-1.4", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS3"
 ACTION=="add", SUBSYSTEM=="usb-serial", ATTR{latency_timer}="1"
 EOF
 
@@ -13,7 +18,7 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 sleep 1
 
-for dev in /dev/Unitree /dev/Dynamixel /dev/CANable /dev/Xsens; do
+for dev in /dev/Unitree /dev/Dynamixel /dev/CANable /dev/Xsens /dev/iAHRS0 /dev/iAHRS1 /dev/iAHRS2 /dev/iAHRS3; do
     if [[ -e "$dev" ]]; then
         sudo chmod 777 "$dev"
     fi

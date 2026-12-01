@@ -8,6 +8,7 @@ add_custom_target(xspublic_build
 add_library(sensor
     src/sensor_manager.cpp
     src/imu/xsens_mti.cpp
+    src/imu/iahrs.cpp
 )
 
 add_dependencies(sensor xspublic_build)

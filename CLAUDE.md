@@ -43,7 +43,10 @@ cd ~/humanoid_controller_olaf/build
 ```
 Other flags: `--imu-calib` / `--no-imu-calib` (default `policy.imu_still_time: 10` s of gyro bias and attitude
 convergence), `--blind-imu`, `--model <onnx>`, `--no-torque` (home, then both legs limp: put the robot on the
-jig at the joint zero and read the suggested `homing_offset` per motor; README). Ctrl+C stops and flushes the log.
+jig at the joint zero and read the suggested `homing_offset` per motor; README), `--no-homing` (IMU test only: motor
+ports and joystick are never opened; every IMU in the yaml `sensors` is logged to `<log_file>_imu_<stamp>.csv` and
+printed, the rotating one is marked; `robot_olaf_exp.yaml` = robot_olaf.yaml + four iAHRS IMUs, not used by the policy).
+Ctrl+C stops and flushes the log.
 
 Sticks: WALK left stick = path vx / vy, right stick left / right = turn (vx −0.12..0.15 m/s, vy ±0.068 m/s,
 wz ±0.4 rad/s, projected onto the reference keys as in training). STAND left stick = trunk pitch / roll, right stick =

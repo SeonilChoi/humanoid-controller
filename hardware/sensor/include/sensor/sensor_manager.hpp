@@ -5,6 +5,7 @@
 #include <atomic>
 #include <memory>
 #include <thread>
+#include <vector>
 #include <cstdint>
 #include <stdexcept>
 #include <unordered_map>
@@ -22,6 +23,17 @@ public:
     void start();
 
     void stop();
+
+    // Indices of all configured sensors, ascending.
+    std::vector<uint8_t> indices() const;
+
+    // True if sensor 'index' exists and is a T (for example sensor_interface::Imu).
+    template<typename T>
+    bool is(uint8_t index) const {
+        auto it = sensors_.find(index);
+
+        return it != sensors_.end() && dynamic_cast<const T*>(it->second.get()) != nullptr;
+    }
 
     template<typename T>
     T& sensor(uint8_t index) {

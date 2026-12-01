@@ -38,15 +38,20 @@ struct foot_config_t {
 
 class Robot {
 public:
-    explicit Robot(const std::string& config_file)
-    : config_file_(config_file) {
+    // sensors_only (main.cpp --no-homing): open the sensors only; the motor ports and the joystick are never opened.
+    explicit Robot(const std::string& config_file, bool sensors_only = false)
+    : config_file_(config_file), sensors_only_(sensors_only) {
         load(config_file);
 
-        motor_manager_ = std::make_unique<motor_manager::MotorManager>(motor_manager_config_file_);
+        if (!sensors_only_) {
+            motor_manager_ = std::make_unique<motor_manager::MotorManager>(motor_manager_config_file_);
+        }
 
         sensor_manager_ = std::make_unique<sensor_manager::SensorManager>(sensor_manager_config_file_);
 
-        joy_handler_ = std::make_unique<joy_handler::JoyHandler>(joy_handler_config_file_);
+        if (!sensors_only_) {
+            joy_handler_ = std::make_unique<joy_handler::JoyHandler>(joy_handler_config_file_);
+        }
 
         kinematics_ = std::make_unique<kinematics::Kinematics>(urdf_file_);
     }
@@ -56,18 +61,20 @@ public:
     }
 
     void start() {
-        motor_manager_->start();
+        if (motor_manager_) motor_manager_->start();
         sensor_manager_->start();
-        joy_handler_->start();
+        if (joy_handler_) joy_handler_->start();
     } 
 
     void stop() {
-        motor_manager_->stop();
+        if (motor_manager_) motor_manager_->stop();
         sensor_manager_->stop();
-        joy_handler_->stop();
+        if (joy_handler_) joy_handler_->stop();
     }
 
-    bool motors_running() const { return motor_manager_->is_running(); }
+    bool motors_running() const { return motor_manager_ && motor_manager_->is_running(); }
+
+    bool sensors_only() const { return sensors_only_; }
 
     virtual void initialize() = 0;
 
@@ -180,6 +187,8 @@ protected:
 
 private:
     const std::string config_file_;
+
+    const bool sensors_only_;
 };
 
 } // namespace robot
