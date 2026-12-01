@@ -65,18 +65,25 @@ baseline_time: 30.0           # s, clamped and unloaded, before and after the lo
 reference_capture_time: 0.5   # s at the start of axiscal_pre (pelvis tilt) / baseline_pre (link rotation) used as reference
 
 abort:                        # guide section 4; any trip ramps the hip roll torque to 0, then every joint is damped
-  torque: 11.0                # N*m, |reported torque| of the tested hip roll
+  # N*m, |reported torque| of the tested hip roll. Only 1 N*m above the largest step: the reported torque is a current
+  # estimate (up to 17 % off the command in the walking analysis). After load_check the program prints
+  # reported / tau_ff; above 1.05, stop (q) and raise this to 12 or lower the largest step to 9 N*m.
+  torque: 11.0
   velocity: 0.5               # rad/s, tested hip roll
   link_rotation_deg: 2.0      # roll housing vs pelvis since the clamped baseline (both IMUs; clamped phases only)
   pelvis_tilt_deg: 1.0        # pelvis IMU roll / pitch change since axiscal_pre
   temperature: 60.0           # C, tested hip roll motor
   other_torque_fraction: 0.8  # of rated_torque, every other joint
-  # N*m per joint. These are the URDF 'effort' limits (simulation values: 23.7 hip / knee, 24.0 ankle), NOT datasheet
-  # ratings: the hip / knee motor model (GO-M8010-6) is inferred, never recorded (paper_data/controller_info.md).
-  # Replace them with the datasheet rated torque when known.
+  # N*m per joint: the URDF 'effort' limits (23.7 hip / knee = the GO-M8010-6 maximum torque; 24.0 ankle). 80 % = 19 N*m,
+  # ample margin for holding the hanging legs. The hip / knee motor model is inferred, not recorded
+  # (paper_data/controller_info.md); replace with datasheet values if they differ.
   rated_torque: [23.7, 23.7, 23.7, 23.7, 23.7, 23.7, 23.7, 23.7, 24.0, 24.0, 24.0, 24.0]
-  comm_timeout: 0.05          # s without a new motor / IMU sample
-  motor_stale_check: true     # also abort when one motor's (q, dq, tau) stays bit-identical for comm_timeout
+  comm_timeout: 0.05          # s without a new IMU sample (iAHRS ~10 ms apart; each phase prints the measured interval)
+  # A motor whose (q, dq, tau) stays bit-identical for motor_stale_time counts as lost. Not 50 ms: a still, clamped motor
+  # (the coarse CubeMars ankle readings in particular) can repeat the same values that long. A real link loss is also
+  # caught by MotorManager::comm_fault. If it still false-trips, set motor_stale_check: false.
+  motor_stale_check: true
+  motor_stale_time: 0.5
   tracking_error: 0.3         # rad, position-held joints
   ramp_down_time: 0.5         # s
   damping_kd: 1.0             # N*m*s/rad joint side, every joint at the end / after an abort

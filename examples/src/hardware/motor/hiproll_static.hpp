@@ -187,8 +187,12 @@ struct AbortCfg {
     double temperature{60.0};         // tested hip roll motor, deg C
     double other_torque_fraction{0.8};
     std::array<double, N> rated_torque{};  // N*m per joint
-    double comm_timeout{0.05};        // s without a new motor / IMU sample
-    bool motor_stale_check{true};     // also flag a motor whose (pos, vel, tau) has not changed for comm_timeout
+    double comm_timeout{0.05};        // s without a new IMU sample
+    // A motor whose (pos, vel, tau) stays bit-identical for motor_stale_time is taken as lost. Longer than the IMU timeout:
+    // a still, clamped motor (coarse CubeMars ankle readings in particular) can repeat the same values for > 50 ms; a real
+    // link loss is also caught by MotorManager::comm_fault.
+    bool motor_stale_check{true};
+    double motor_stale_time{0.5};
     double tracking_error{0.3};       // held joints, |q_des - q| rad
     double ramp_down{0.5};            // s, hip roll torque ramp-down after an abort
 };
@@ -213,7 +217,7 @@ inline std::string check(const AbortCfg& a, const CheckInput& in) {
     std::ostringstream why;
     const int h = in.hip;
     if (in.motor_comm_fault) return "motor link fault (MotorManager::comm_fault)";
-    if (!in.motor_stale.empty()) return "no new motor data for > " + std::to_string(a.comm_timeout) + " s on " + in.motor_stale;
+    if (!in.motor_stale.empty()) return "motor data unchanged for > " + std::to_string(a.motor_stale_time) + " s on " + in.motor_stale;
     if (!in.imu_stale.empty()) return "no new IMU data for > " + std::to_string(a.comm_timeout) + " s on " + in.imu_stale;
     if (std::abs(in.tau[h]) > a.torque) {
         why << kJointNames[h] << " reported torque " << in.tau[h] << " N*m > " << a.torque;
@@ -298,7 +302,9 @@ struct DryCfg {
     double rot_imu_delay{0.012};     // s
     double imu_noise_deg{0.03};
     Vec3 rot_imu_mount_rpy_deg{12.0, -7.0, 95.0};  // rotation IMU mount, arbitrary (the analysis must recover the axis)
-    std::string fault;               // torque, velocity, link, pelvis, temp, other_torque, comm_motor, comm_imu
+    // torque, velocity, link, pelvis, temp, other_torque, comm_motor, comm_imu (abort checks);
+    // tauff_ignored (the motor drops tau_ff), torque_overread (reported torque 10 % above the applied one): check-run verdict
+    std::string fault;
     double fault_time{-1.0};         // s (program clock)
 };
 
@@ -321,10 +327,11 @@ public:
         const double h = dt / n;
         std::normal_distribution<double> g(0.0, 1.0);
         const bool fault_on = !cfg_.fault.empty() && cfg_.fault_time >= 0.0 && t >= cfg_.fault_time;
-        if (fault_on && cfg_.fault == "comm_motor") return;  // motor data frozen
-        for (int k = 0; k < n; ++k) {
+        const bool motors_frozen = fault_on && cfg_.fault == "comm_motor";  // motor data frozen, IMUs keep running
+        for (int k = 0; k < n && !motors_frozen; ++k) {
             for (int i = 0; i < N; ++i) {
-                double tau_m = cmd[i].torque + cmd[i].kp * (cmd[i].position - pos_[i]) + cmd[i].kd * (cmd[i].velocity - vel_[i]);
+                const double ff = (fault_on && cfg_.fault == "tauff_ignored") ? 0.0 : cmd[i].torque;
+                double tau_m = ff + cmd[i].kp * (cmd[i].position - pos_[i]) + cmd[i].kd * (cmd[i].velocity - vel_[i]);
                 if (i != hip_) {
                     // held joints: rotor + leg lumped, stiff, gravity-free
                     const double acc = (tau_m - 2.0 * vel_[i]) / 0.05;
@@ -352,12 +359,13 @@ public:
                 tau_out_[i] = tau_m;
             }
         }
-        for (int i = 0; i < N; ++i) {
+        for (int i = 0; i < N && !motors_frozen; ++i) {
             state_[i].position = pos_[i];
             state_[i].velocity = vel_[i] + 0.002 * g(rng_);
-            state_[i].torque = tau_out_[i] + cfg_.torque_noise * g(rng_);
+            const double over = (fault_on && cfg_.fault == "torque_overread" && i == hip_) ? 1.10 : 1.0;
+            state_[i].torque = over * tau_out_[i] + cfg_.torque_noise * g(rng_);
         }
-        state_[hip_].temperature = 32.0 + 0.002 * t;
+        if (!motors_frozen) state_[hip_].temperature = 32.0 + 0.002 * t;
         if (fault_on) {
             if (cfg_.fault == "torque") state_[hip_].torque += 12.0;
             if (cfg_.fault == "velocity") state_[hip_].velocity += 0.8;

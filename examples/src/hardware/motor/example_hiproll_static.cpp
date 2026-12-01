@@ -205,6 +205,7 @@ Config load_config(const std::string& file, char leg) {
     c.abort.rated_torque = read12(ab, "rated_torque");
     c.abort.comm_timeout = ab["comm_timeout"].as<double>(0.05);
     c.abort.motor_stale_check = ab["motor_stale_check"].as<bool>(true);
+    c.abort.motor_stale_time = ab["motor_stale_time"].as<double>(0.5);
     c.abort.tracking_error = ab["tracking_error"].as<double>(0.3);
     c.abort.ramp_down = ab["ramp_down_time"].as<double>(0.5);
     c.damping_kd = ab["damping_kd"].as<double>(1.0);
@@ -541,6 +542,7 @@ public:
             std::cout << "[hiproll] " << opt.prompt << (opt.duration < 0 ? "  [Enter = continue, q + Enter = stop]" : "") << std::endl;
             input_.clear();
         }
+        rot_intervals_.clear();
         QuatMean pelvis_acc, link_acc;
         if (opt.capture_pelvis_ref) pelvis_ref_valid_ = false;
         if (opt.capture_link_ref) link_ref_valid_ = false;
@@ -612,7 +614,7 @@ public:
                 for (int i = 0; i < N; ++i) {
                     const double v[3] = {st_[i].position, st_[i].velocity, st_[i].torque};
                     motor_fresh_[i].update(v, 3, tn);
-                    if (motor_fresh_[i].stale(tn, cfg_.abort.comm_timeout)) in.motor_stale = kJointNames[i];
+                    if (motor_fresh_[i].stale(tn, cfg_.abort.motor_stale_time)) in.motor_stale = kJointNames[i];
                 }
             }
             if (ref_fresh_.stale(tn, cfg_.abort.comm_timeout)) in.imu_stale = "reference IMU (index " + std::to_string(cfg_.imu_ref_index) + ")";
@@ -625,7 +627,7 @@ public:
             // event per segment change, print per averaging window
             const std::string key = std::string(hip.seg) + "/" + std::to_string(hip.rep) + "/" + std::to_string(hip.step);
             if (key != last_seg_key) {
-                if (opt.print_holds && acc.n > 0) acc.print(hip_, last_seg_key);
+                if (opt.print_holds && acc.n > 0) finish_hold(acc, last_seg_key, name);
                 acc = HoldAcc{};
                 event(name, std::string("seg_") + hip.seg, hip.rep, hip.step, hip.target, "");
                 last_seg_key = key;
@@ -650,7 +652,8 @@ public:
                 }
             }
         }
-        if (opt.print_holds && acc.n > 0) acc.print(hip_, last_seg_key);
+        if (opt.print_holds && acc.n > 0) finish_hold(acc, last_seg_key, name);
+        report_rot_imu(name);
         if (end != End::Done) ramp_down(hip, fm, fr, fo);
         if (end == End::Done && opt.clamped_after) {
             be_.set_clamped(true);
@@ -671,7 +674,73 @@ public:
 
     const HipCmd& last_hip() const { return last_hip_; }
 
+    // Verdict on the +-first_check_max check run (printed before the operator confirms the full sequence).
+    // Method A: does the motor apply tau_ff (reported tau follows tau_ff, q_e moves with it) and how far does the reported
+    // torque overshoot tau_ff (the abort limit must clear max_step x that ratio).
+    std::string check_run_report(const std::string& method, double max_step, double abort_torque) const {
+        std::vector<const HoldRecord*> z, loaded;
+        for (const auto& h : holds_) {
+            if (h.phase != "load_check") continue;
+            (std::abs(h.tau_ff) < 1e-9 && std::abs(h.target) < 1e-9 ? z : loaded).push_back(&h);
+        }
+        std::ostringstream o;
+        o.setf(std::ios::fixed);
+        o.precision(3);
+        if (loaded.empty() || z.empty()) return "[hiproll] check run: no completed holds to judge.";
+        double q0 = 0.0;
+        for (const auto* h : z) q0 += h->q;
+        q0 /= static_cast<double>(z.size());
+        double sx = 0, sy = 0, sxx = 0, sxy = 0, rmin = 1e9, rmax = -1e9, rsum = 0;
+        const double n = static_cast<double>(loaded.size());
+        for (const auto* h : loaded) {
+            const double x = method == "A" ? h->tau_ff : h->target, y = h->q - q0;
+            sx += x; sy += y; sxx += x * x; sxy += x * y;
+            const double r = h->tau / x;
+            rmin = std::min(rmin, r);
+            rmax = std::max(rmax, r);
+            rsum += r;
+        }
+        const double slope = (n * sxy - sx * sy) / std::max(1e-12, n * sxx - sx * sx);
+        const double ratio_mean = rsum / n;
+        o << "[hiproll] check run: reported tau / " << (method == "A" ? "tau_ff" : "target") << " mean " << ratio_mean << " (min "
+          << rmin << ", max " << rmax << "), dq_e / d" << (method == "A" ? "tau_ff " : "target ") << 1e3 * slope << " mrad/(N*m).";
+        if (method == "A" && (ratio_mean < 0.3 || std::abs(slope) < 1e-3)) {
+            o << "\n[hiproll] !!! tau_ff looks IGNORED (reported torque ~0 or q_e not moving): press q, set 'method: B' and run again.";
+        } else if (method == "A" && ratio_mean < 0.9) {
+            o << "\n[hiproll] !!! reported torque is well below tau_ff: check before continuing (q to stop).";
+        }
+        const double projected = max_step * std::max(1.0, rmax);
+        if (rmax > 1.05) {
+            o << "\n[hiproll] !!! reported torque exceeds the command by up to " << 100.0 * (rmax - 1.0) << " %: at the "
+              << max_step << " N*m step it would read ~" << projected << " N*m (abort at " << abort_torque
+              << "). Press q and raise abort.torque to 12 or lower the largest step to 9 N*m in the yaml.";
+        } else {
+            o << " Projected reported torque at the " << max_step << " N*m step: " << projected << " N*m (abort at " << abort_torque << ").";
+        }
+        return o.str();
+    }
+
 private:
+    struct HoldRecord {
+        std::string phase;
+        double target{0}, tau_ff{0}, tau{0}, q{0};
+    };
+
+    void report_rot_imu(const std::string& phase) {
+        if (rot_intervals_.empty()) return;
+        std::vector<double> v = rot_intervals_;
+        std::sort(v.begin(), v.end());
+        const double med = v[v.size() / 2], mx = v.back();
+        char b[256];
+        std::snprintf(b, sizeof(b), "%zu samples, median interval %.1f ms, max %.1f ms (IMU timeout %.0f ms)", v.size() + 1, 1e3 * med,
+                      1e3 * mx, 1e3 * cfg_.abort.comm_timeout);
+        std::cout << "[hiproll] rotation IMU in " << phase << ": " << b << std::endl;
+        if (mx > 0.5 * cfg_.abort.comm_timeout) {
+            std::cout << "[hiproll] WARNING: rotation IMU gaps reach " << 1e3 * mx << " ms, close to the IMU timeout." << std::endl;
+        }
+        event(phase, "rot_imu_rate", 0, -1, 0.0, b);
+    }
+
     struct HoldAcc {
         int n{0};
         double tau{0}, tau_ff{0}, q{0}, q_des{0}, link{0}, target{0};
@@ -690,6 +759,15 @@ private:
             std::fflush(stdout);
         }
     };
+
+    void finish_hold(const HoldAcc& acc, const std::string& key, const std::string& phase) {
+        acc.print(hip_, key);
+        holds_.push_back({phase, acc.target, acc.tau_ff / acc.n, acc.tau / acc.n, acc.q / acc.n});
+    }
+
+    std::vector<HoldRecord> holds_;
+    std::vector<double> rot_intervals_;
+    double last_rot_sample_{-1.0};
 
     std::FILE* open_csv(const std::string& path, const std::string& header) {
         std::FILE* f = std::fopen(path.c_str(), "w");
@@ -727,6 +805,10 @@ private:
             const double v[7] = {s.q[0], s.q[1], s.q[2], s.q[3], s.gyro[0], s.gyro[1], s.gyro[2]};
             Freshness& fr_state = rot ? rot_fresh_ : ref_fresh_;
             if (fr_state.update(v, 7, t)) {
+                if (rot) {
+                    if (last_rot_sample_ >= 0.0) rot_intervals_.push_back(t - last_rot_sample_);
+                    last_rot_sample_ = t;
+                }
                 std::fprintf(rot ? fo : fr, "%.6f,%.9f,%.9f,%.9f,%.9f,%.7g,%.7g,%.7g,%.7g,%.7g,%.7g,%.2f\n", t, s.q[0], s.q[1], s.q[2],
                              s.q[3], s.gyro[0], s.gyro[1], s.gyro[2], s.acc[0], s.acc[1], s.acc[2], s.temperature);
             }
@@ -808,7 +890,8 @@ bool ask_yes(const std::string& msg) {
 int main(int argc, char* argv[]) {
     if (argc < 4) {
         std::cerr << "Usage: " << argv[0] << " <motor.yaml> <hiproll_static.yaml> <output_dir> --leg L|R [--dry-run [--fast] [--fault <name>@<t>]]\n"
-                  << "  faults (dry run): torque velocity link pelvis temp other_torque comm_motor comm_imu; t = program time in s" << std::endl;
+                  << "  faults (dry run): torque velocity link pelvis temp other_torque comm_motor comm_imu tauff_ignored torque_overread;"
+                  << " t = program time in s" << std::endl;
         return 1;
     }
     char leg = 0;
@@ -956,7 +1039,9 @@ int main(int argc, char* argv[]) {
           << "  \"abort\": {\"torque\": " << cfg.abort.torque << ", \"velocity\": " << cfg.abort.velocity << ", \"link_rotation_deg\": "
           << cfg.abort.link_rotation_deg << ", \"pelvis_tilt_deg\": " << cfg.abort.pelvis_tilt_deg << ", \"temperature\": "
           << cfg.abort.temperature << ", \"other_torque_fraction\": " << cfg.abort.other_torque_fraction << ", \"rated_torque\": "
-          << json_arr(cfg.abort.rated_torque) << ", \"comm_timeout\": " << cfg.abort.comm_timeout << "},\n"
+          << json_arr(cfg.abort.rated_torque) << ", \"comm_timeout\": " << cfg.abort.comm_timeout
+          << ", \"motor_stale_check\": " << (cfg.abort.motor_stale_check ? "true" : "false") << ", \"motor_stale_time\": "
+          << cfg.abort.motor_stale_time << "},\n"
           << "  \"hip_temperature_start\": " << temp_start << ",\n"
           << "  \"hip_temperature_end\": " << temp_end << ",\n"
           << "  \"phases\": " << pl << ",\n"
@@ -1110,7 +1195,9 @@ int main(int argc, char* argv[]) {
         }
         if (e == End::Done) {
             PhaseOpts o;
-            o.prompt = "Attach the clamp plate now (motors keep holding; do not push or pull the leg). Enter when every screw is tight.";
+            o.prompt = "Attach the clamp plate now (motors keep holding; do not push or pull the leg). The holes must line up with the "
+                       "rail without force; if they do not, do NOT force them (that preloads the joint): q to stop. Enter when every "
+                       "screw is tight.";
             o.clamped_after = true;
             e = test.run_phase("clamp_attach", o, hold_profile("hold"));
         }
@@ -1134,7 +1221,9 @@ int main(int argc, char* argv[]) {
             e = test.run_phase("load_check", o, load_profile(seq, true, false, true, &b_check));
             if (e == End::Done) {
                 PhaseOpts w;
-                w.prompt = "Check run done. Clamp, jig and IMU holder OK and the holds above sensible? Enter = full sequence.";
+                std::cout << test.check_run_report(cfg.method, Sequence(cfg.seq, 1).max_abs_target(), cfg.abort.torque) << std::endl;
+                test.event("load_check", "check_run_report", 0, -1, 0.0, "printed");
+                w.prompt = "Check run done. Clamp, jig and IMU holder OK, the holds above and the check-run verdict OK? Enter = full sequence.";
                 w.link_check = true;
                 // keep the hip roll as it is now (method A: kp 0, tau 0; method B: last q_des)
                 const HipCmd last = test.last_hip();

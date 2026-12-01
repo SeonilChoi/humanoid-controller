@@ -32,7 +32,8 @@ cd ~/humanoid_controller_olaf/build && cmake .. && make -j2 example_hiproll_stat
 # 1. dry run first: no hardware is opened, a simulated rig stands in (all prompts answered automatically)
 ./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast
 ./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast --fault link@80
-#    faults: torque velocity link pelvis temp other_torque comm_motor comm_imu, @ program time in s (80 s = inside load_check)
+#    faults: torque velocity link pelvis temp other_torque comm_motor comm_imu, @ program time in s (80 s = inside load_check);
+#    tauff_ignored / torque_overread @0 show the check-run verdicts
 # 2. the real test, one leg per run
 ./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L
 ./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg R
@@ -40,9 +41,14 @@ cd ~/humanoid_controller_olaf/build && cmake .. && make -j2 example_hiproll_stat
 python3 tools/hiproll_static/analyze_hiproll_static.py build/hiproll_logs/hiproll_<date>_<time>_L
 ```
 
-Before the first real run, set `imu.rot_index` in the yaml to the iAHRS port the rotation IMU is actually on, and
-`imu.rot_model` to the model on its label. Check with `./examples/example_imu ../config/robot/ARTI-H1/sensor_exp.yaml`:
-the IMU that moves when you turn the roll housing by hand is the right one.
+### Before the first real run
+
+| Item | How |
+|---|---|
+| Dry run on the Jetson | the program was verified on the x86 dev PC only: run `--dry-run --fast` once to the end on the robot PC |
+| Rotation IMU port | `./examples/example_imu ../config/robot/ARTI-H1/sensor_exp.yaml`, turn the roll housing by hand: the iAHRS that moves is `imu.rot_index`; put the label's model in `imu.rot_model` |
+| Rotation IMU rate | in the same output the iAHRS samples must come well inside 50 ms (about 10 ms); otherwise the IMU timeout stops the test. The program also prints the measured interval at the end of every phase |
+| Clamp hole alignment | after homing, at the hold pose (roll and yaw 0), the clamp plate holes must meet the rail without force. Forcing them preloads the joint: stop (`q`) instead |
 
 The program walks through the guide's phases. Every phase keeps the control loop running (500 Hz) and logging while it
 waits for the operator:
@@ -71,6 +77,15 @@ over 0.5 s, every joint is damped, and the program ends. A second Ctrl+C skips t
   ratio). No program in this repo had used τ_ff before this one, so **whether the motor firmware applies it is not verified
   yet.** `load_check` prints τ_ff and the reported τ for each hold, and the analysis reports their ratio. If they disagree,
   stop and use B.
+- **Check-run verdict.** After `load_check` the program prints the reported τ / τ_ff ratio, dq_e/dτ and the reported
+  torque projected to the largest step, with a recommendation:
+
+  | Seen in `load_check` | Meaning | Do |
+  |---|---|---|
+  | reported τ follows τ_ff, q_e moves with the torque | τ_ff applied | Enter, continue |
+  | reported τ ≈ 0, q_e does not move | τ_ff ignored by the firmware | `q`, set `method: B`, run again |
+  | reported τ / τ_ff > 1.05 | the 10 N·m step would read > 10.5 N·m, too close to the 11 N·m abort (in the dry run a 10 % overread aborted at that step) | `q`, raise `abort.torque` to 12 or lower the largest step to 9 N·m |
+
 - **B (`method: B`):** position command with kp at its walking value (80.1 N·m/rad). q_des = hold + τ*/kp + an integrator
   on the filtered reported torque (0.05 rad/s per N·m, at most 0.1 rad/s). q_des is frozen during each averaging window.
 
@@ -84,14 +99,15 @@ over 0.5 s, every joint is damped, and the program ends. A second Ctrl+C skips t
 | pelvis IMU tilt (roll / pitch) change since `axiscal_pre` | > 1° |
 | tested hip roll motor temperature | > 60 °C |
 | any other joint | \|τ\| > 80 % of `rated_torque` |
-| no new motor / IMU sample (the drivers keep the last value, so a frozen value = lost link), or `MotorManager::comm_fault` | 50 ms |
+| no new IMU sample (the drivers keep the last value, so a frozen value = lost link) | 50 ms |
+| one motor's (q, q̇, τ) bit-identical (`motor_stale_time`; a still motor, above all a coarse CubeMars ankle, can repeat values for > 50 ms), or `MotorManager::comm_fault` | 0.5 s |
 | (as example_sysid) position outside motor.yaml range, tracking error of held joints, driver error code | 0.3 rad |
 
-`rated_torque` currently holds the **URDF effort limits** (23.7 / 24 N·m, simulation values). The hip motor model
-(GO-M8010-6) is inferred, not recorded, so replace these values with datasheet ratings when they are known. The
+`rated_torque` holds the URDF effort limits: 23.7 N·m is the GO-M8010-6 maximum torque, so 80 % = 19 N·m, ample for
+holding the hanging legs (the hip motor model is inferred, not recorded; replace if the datasheet differs). The
 link-rotation check uses the total relative rotation angle (axis-free), so it does not depend on the axis calibration.
-If `motor_stale_check` false-trips on a motor that is perfectly still, set it to `false`; `comm_fault` still guards the
-link.
+If the motor check still false-trips on a perfectly still motor, set `motor_stale_check: false`; `comm_fault` still guards
+the link.
 
 ## Output of one run
 
