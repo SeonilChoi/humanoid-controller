@@ -208,6 +208,7 @@ private:
 // Abort conditions (guide section 4) plus the generic limits of example_sysid.
 struct AbortCfg {
     double torque{11.0};              // |tau| of the tested hip roll, N*m (reported)
+    double command_torque{13.0};      // |kp (q_des - q) + tau_ff| of the tested hip roll, N*m (independent of the reading)
     double velocity{0.5};             // |dq| of the tested hip roll, rad/s
     double link_rotation_deg{2.0};    // roll housing vs pelvis since the clamped baseline, heading part removed
     double pelvis_tilt_deg{1.0};      // pelvis IMU roll / pitch change since the start
@@ -234,6 +235,7 @@ struct CheckInput {
     std::string imu_stale;                 // name of a stale IMU, empty if none
     bool link_valid{false};
     double link_rotation{0.0};             // rad
+    double hip_cmd_torque{0.0};            // N*m, tested hip roll kp (q_des - q) + tau_ff (joint side)
     bool pelvis_valid{false};
     double pelvis_tilt{0.0};               // rad
     std::array<uint8_t, N> error{};
@@ -248,6 +250,10 @@ inline std::string check(const AbortCfg& a, const CheckInput& in) {
     if (!in.imu_stale.empty()) return "no new IMU data for > " + std::to_string(a.comm_timeout) + " s on " + in.imu_stale;
     if (std::abs(in.tau[h]) > a.torque) {
         why << kJointNames[h] << " reported torque " << in.tau[h] << " N*m > " << a.torque;
+    } else if (std::abs(in.hip_cmd_torque) > a.command_torque) {
+        // method B loads through q_des - q and steers q_des by the reported torque, so a reported torque that reads low
+        // would hide the real load from the check above; the commanded torque does not depend on that reading
+        why << kJointNames[h] << " commanded torque kp (q_des - q) + tau_ff " << in.hip_cmd_torque << " N*m > " << a.command_torque;
     } else if (std::abs(in.dq[h]) > a.velocity) {
         why << kJointNames[h] << " velocity " << in.dq[h] << " rad/s > " << a.velocity << " (clamp loose?)";
     } else if (in.link_valid && in.link_rotation > a.link_rotation_deg * DEG) {

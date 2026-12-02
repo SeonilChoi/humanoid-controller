@@ -56,15 +56,26 @@ torque-controlled.
 | `move_to_pose` | **both legs** rise slowly to hip_pitch +25°, knee −50°, ankle_pitch −25° from the zero (= 45 / −90 / 45 deg seen from the floor). Minimum-jerk: zero speed at start and end, peak `move_speed` 0.1 rad/s, ~16 s | watch |
 | `pose_hold` | holds | check clamp / IMU holder, Enter = start the measurement |
 | `axiscal_pre` | 10 s still, hip roll swings 0.1 rad **away from the stop and back** (1 − cos, 0.2 Hz × 3), 10 s still | — |
-| `baseline_pre`, `load_check`, `load_confirm`, `load`, `baseline_post` | as in the guide (below), but the torque steps are `load_direction` × [0.5, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0.5] N·m and the rest level is the 0.5 N·m preload. After the load the hip roll eases back to its pre-load angle (2 s) | Enter after the check run |
+| `baseline_pre`, `load_check`, `load_confirm`, `load`, `baseline_post` | as in the guide (below), but the torque steps are `load_direction` × [2, 4, 6, 8, 10, 8, 6, 4, 2] N·m and the rest level is the 2 N·m preload (seating, below). After the load the hip roll eases back to its pre-load angle (2 s) | Enter after the check run |
 | `axiscal_post` | as `axiscal_pre` | — |
 | `end_hold` | holds | Enter = lower the legs |
 | `move_to_start` | both legs come down slowly to the start pose, then every joint is damped and the logs are closed | — |
 
 - `lifted.load_direction` (default −1 for both legs) is the sign of the hip roll angle that pushes the leg **outward**:
   in the URDF the left axis is −x and the right +x in the pelvis frame, so outward is q < 0 on both sides. If it is wrong,
-  the leg swings away from the stop at the 0.5 N·m preload of the check run and the roll-housing rotation abort (2°)
-  stops it; the program then points at this key.
+  the leg swings away from the stop at the preload of the check run and the seat limit (5°, below) stops it; the program
+  then points at this key.
+- **Seating (12-02).** At the baseline the leg may hang a little off the stop: on 12-02 (`hiproll_20261202_123037_R`)
+  it was ~25 mrad off, the 0.5 N·m preload did not close the gap (the hanging leg's gravity torque balanced it first),
+  and the leg moved as a whole until the 2° link abort. So the preload is now 2 N·m (gravity alone would need ~0.1 rad):
+  method B moves q_des outward until the reported torque reaches it, which carries the leg across the gap onto the
+  stop. Until then the link limit is `lifted.seat_link_rotation_deg` (5°, from the baseline_pre reference). Over the
+  first 0.5 s of the first preload averaging window the link reference is taken again (printed and logged as
+  `link_reference_seated` with the rotation used up so far), and from then on the normal 2° limit applies.
+  `baseline_post` (the leg eases back to the pre-load angle, off the stop) goes back to the baseline_pre reference.
+- An abort releases the hip roll load over 0.5 s: τ_ff to 0 and, whenever kp > 0 (method B, a partial A hand-back),
+  q_des to the measured angle. (Before 12-02 evening B kept q_des past the measured angle here; `end_hold` then stepped
+  the hip roll, the leg kicked at 0.54 rad/s and the velocity abort ended the run before lowering.)
 - After an abort, `q` at a prompt or one Ctrl+C, the program keeps holding the legs (`end_hold`) and lowers them on
   Enter; only the motor checks stay active while they come down. `q` at that prompt or a second Ctrl+C damps at once
   (the raised legs then drop). A lost motor link damps at once.
@@ -133,13 +144,17 @@ over 0.5 s, every joint is damped, and the program ends. A second Ctrl+C skips t
   | reported τ / τ_ff > 1.05 | the 10 N·m step would read > 10.5 N·m, too close to the 11 N·m abort (in the dry run a 10 % overread aborted at that step) | `q`, raise `abort.torque` to 12 or lower the largest step to 9 N·m |
 
 - **B (default since 12-02, `method: B`):** position command with kp at its walking value (80.1 N·m/rad). q_des = hold + τ*/kp + an integrator
-  on the filtered reported torque (0.05 rad/s per N·m, at most 0.1 rad/s). q_des is frozen during each averaging window.
+  on the filtered reported torque (0.05 rad/s per N·m, at most 0.1 rad/s). q_des is frozen during each averaging window. q_des is
+  kept inside the motor.yaml hip roll range (the same clamp the command gets, with anti-windup): a step that would need
+  q_des past it holds at the range edge and is logged with the torque it really reached (dry run, c = 13 mrad/(N·m) and
+  the 2 N·m seat: the 10 N·m step reads 9.1 N·m).
 
 ### Abort conditions (guide section 4)
 
 | Condition | Limit (yaml `abort`) |
 |---|---|
 | tested hip roll reported torque | \|τ\| > 11 N·m |
+| tested hip roll commanded torque kp (q_des − q) + τ_ff (q_des as sent, after the range clamp); independent of the reading, so a method-B loop on a low or offset reading cannot hide the real load | > 13 N·m (`command_torque`) |
 | tested hip roll velocity | \|q̇_e\| > 0.5 rad/s |
 | roll housing rotation vs pelvis (both IMUs; clamped phases, from the `baseline_pre` reference) | > 2° |
 | pelvis IMU tilt (roll / pitch) change since `axiscal_pre` | > 1° |

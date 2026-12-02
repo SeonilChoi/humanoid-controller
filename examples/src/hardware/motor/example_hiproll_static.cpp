@@ -123,6 +123,7 @@ struct Config {
     std::array<double, N> test_pose{};  // lifted: joint offsets from the start pose (zero pose) to the test pose
     int load_dir{-1};          // lifted: sign of the hip roll angle that presses the leg into the jig stop
     double preload{0.5};       // lifted: N*m into the stop whenever the hip roll is torque-controlled and unloaded
+    double seat_link_deg{5.0}; // lifted: link rotation limit until the leg is seated on the stop (see PhaseOpts::seat_link_ref)
     int loop_period_us{2000};
     bool hold_current{false};
     std::array<double, N> relative_range{};  // zero_mode none: allowed |q - q_start| per joint (rad)
@@ -212,6 +213,7 @@ Config load_config(const std::string& file, char leg) {
         c.load_dir = l["load_direction"][std::string(1, leg)].as<int>();
         if (c.load_dir != 1 && c.load_dir != -1) throw std::runtime_error("lifted.load_direction must be +1 or -1");
         c.preload = l["preload"].as<double>(0.5);
+        c.seat_link_deg = l["seat_link_rotation_deg"].as<double>(5.0);
         const auto mags = l["steps"].as<std::vector<double>>();
         c.seq.steps.clear();
         for (const double v : mags) {
@@ -231,6 +233,7 @@ Config load_config(const std::string& file, char leg) {
     c.ref_capture = r["reference_capture_time"].as<double>(0.5);
     const YAML::Node ab = r["abort"];
     c.abort.torque = ab["torque"].as<double>(11.0);
+    c.abort.command_torque = ab["command_torque"].as<double>(13.0);
     c.abort.velocity = ab["velocity"].as<double>(0.5);
     c.abort.link_rotation_deg = ab["link_rotation_deg"].as<double>(2.0);
     c.abort.pelvis_tilt_deg = ab["pelvis_tilt_deg"].as<double>(1.0);
@@ -510,6 +513,13 @@ struct PhaseOpts {
     bool unclamped_after{false};
     bool returning{false};          // lowering the legs after the test / an abort: a first Ctrl+C is ignored, and only the
                                     // motor checks stay (no IMU, link, pelvis or temperature abort while the legs come down)
+    // lifted: the leg may hang a little off the one-sided stop at the baseline (12-02 robot, hiproll_20261202_123037_R:
+    // ~25 mrad gap; the 0.5 N*m preload did not close it, the leg moved as a whole and used up the 2 deg link budget).
+    // Until the test is seated, the link limit is seat_link_deg (the preload pushes the leg across the gap onto the stop);
+    // over the first ref_capture s of the phase's first averaging window (the first preload hold, leg on the stop) the
+    // link reference is captured again, and from then on the normal limit applies.
+    bool seat_link_ref{false};
+    bool restore_baseline_link_ref{false};  // back to the baseline_pre reference (the leg eases back off the stop)
 };
 
 class Test {
@@ -539,6 +549,8 @@ public:
 
     int hip() const { return hip_; }
     double kp_walk(int i) const { return kp_w_[i]; }
+    double cmd_lo(int i) const { return lo_[i]; }  // range clamp of commands()
+    double cmd_hi(int i) const { return hi_[i]; }
     double kd_walk(int i) const { return kd_w_[i]; }
     std::array<double, N>& hold() { return hold_; }
     const std::array<MotorState, N>& state() const { return st_; }
@@ -592,7 +604,9 @@ public:
             input_.clear();
         }
         rot_intervals_.clear();
-        QuatMean pelvis_acc, link_acc;
+        QuatMean pelvis_acc, link_acc, seat_acc;
+        double t_seat0 = -1.0;
+        if (opt.restore_baseline_link_ref && link_ref_valid_) link_ref_ = link_ref_baseline_;
         if (opt.capture_pelvis_ref) pelvis_ref_valid_ = false;
         if (opt.capture_link_ref) link_ref_valid_ = false;
         if (!opt.link_check) link_ref_valid_ = false;
@@ -643,7 +657,26 @@ public:
                 link_ref_ = link_acc.mean();
             } else if (opt.capture_link_ref && !link_ref_valid_ && link_acc.count > 0) {
                 link_ref_valid_ = true;
+                link_ref_baseline_ = link_ref_;
                 event(name, "link_reference", 0, -1, 0.0, std::to_string(link_acc.count) + " samples");
+            }
+            const bool seating = opt.seat_link_ref && !seated_;
+            if (seating && link_ref_valid_ && std::string(hip.seg) == "avg") {
+                if (t_seat0 < 0.0) t_seat0 = tp;
+                if (tp - t_seat0 < cfg_.ref_capture) {
+                    seat_acc.add(q_rel);
+                } else if (seat_acc.count > 0) {
+                    const double before = rotation_without_heading(qmul(q_rel, qconj(link_ref_)), ref_.q);
+                    link_ref_ = seat_acc.mean();
+                    seated_ = true;
+                    std::ostringstream m;
+                    m.setf(std::ios::fixed);
+                    m.precision(3);
+                    m << "seated on the stop at " << hip.target << " N*m: link reference captured again (" << seat_acc.count
+                      << " samples); rotation since baseline_pre " << before / DEG << " deg, hip roll " << st_[hip_].position << " rad";
+                    std::cout << "[hiproll] " << m.str() << std::endl;
+                    event(name, "link_reference_seated", hip.rep, hip.step, hip.target, m.str());
+                }
             }
             CheckInput in;
             in.hip = hip_;
@@ -671,7 +704,10 @@ public:
             in.link_valid = opt.link_check && link_ref_valid_;
             in.link_rotation = rotation_without_heading(qmul(q_rel, qconj(link_ref_)), ref_.q);  // AHRS heading drift removed
             in.pelvis_valid = pelvis_ref_valid_ && !opt.returning;
+            // what is sent: q_des after the motor.yaml range clamp of commands()
+            in.hip_cmd_torque = hip.kp * (std::clamp(hip.q_des, lo_[hip_], hi_[hip_]) - st_[hip_].position) + hip.tau_ff;
             if (opt.returning) {
+                in.hip_cmd_torque = 0.0;
                 in.imu_stale.clear();
                 in.temp.fill(0.0);
                 in.tau[hip_] = 0.0;  // the hip roll is position-held here (tracking error still checked)
@@ -687,7 +723,9 @@ public:
                 last_seg_key = key;
             }
             if (std::string(hip.seg) == "avg") acc.add(hip, st_[hip_], in.link_rotation);
-            const std::string why = check(cfg_.abort, in);
+            AbortCfg ab = cfg_.abort;
+            if (seating) ab.link_rotation_deg = cfg_.seat_link_deg;
+            const std::string why = check(ab, in);
             if (!why.empty()) {
                 abort_reason_ = why;
                 std::cerr << "\n[hiproll] ABORT (" << name << ", t=" << tn << " s): " << why << std::endl;
@@ -768,7 +806,12 @@ public:
             rmax = std::max(rmax, r);
             rsum += r;
         }
-        const double slope = (n * sxy - sx * sy) / std::max(1e-12, n * sxx - sx * sx);
+        // through the reference holds (x, y are already relative to them): with preload 2 N*m the +-4 N*m check run has a
+        // single loaded level, and a free-intercept fit over one x is undefined (it returned 0, which method A would read
+        // as 'q_e not moving' = IGNORED)
+        (void)sx;
+        (void)sy;
+        const double slope = sxy / std::max(1e-12, sxx);
         const double ratio_mean = rsum / n;
         o << "[hiproll] check run: reported tau / " << (method == "A" ? "tau_ff" : "target") << " mean " << ratio_mean << " (min "
           << rmin << ", max " << rmax << "), dq_e / d" << (method == "A" ? "tau_ff " : "target ") << 1e3 * slope << " mrad/(N*m).";
@@ -885,18 +928,23 @@ private:
         }
     }
 
-    // Hip roll torque to 0 over abort.ramp_down: method A tau_ff -> 0; position mode q_des -> measured q. Logged.
+    // Hip roll torque to 0 over abort.ramp_down: tau_ff -> 0 and (kp > 0) q_des -> measured q. Logged.
     void ramp_down(const HipCmd& from, std::FILE* fm, std::FILE* fr, std::FILE* fo) {
         std::cout << "[hiproll] ramping the hip roll torque to 0 over " << cfg_.abort.ramp_down << " s ..." << std::endl;
         const double t0 = now();
-        const double q_meas = st_[hip_].position;
         auto next = SteadyClock::now();
         while (true) {
             const double a = std::min(1.0, (now() - t0) / std::max(1e-3, cfg_.abort.ramp_down));
             HipCmd h = from;
             h.seg = "abort";
             h.tau_ff = from.tau_ff * (1.0 - a);
-            if (from.position_mode) h.q_des = from.q_des + (q_meas - from.q_des) * a;
+            // any kp > 0 carries a load through q_des - q (method B by design, a partial method-A hand-back), whatever
+            // position_mode says: release it, or end_hold steps q_des to the measured angle. 12-02 robot
+            // (hiproll_20261202_123037_R): B kept q_des 20 mrad past q through this ramp, end_hold then stepped the hip
+            // roll by ~1.6 N*m, the leg kicked at 0.54 rad/s and the velocity abort ended the run before lowering.
+            // The target is the angle measured now, not at the abort: the released leg moves during the ramp (in the
+            // dry run with a slipping clamp by 50 mrad), and a fixed target left that much load for end_hold to step.
+            if (from.kp > 0.0) h.q_des = from.q_des + (st_[hip_].position - from.q_des) * a;
             be_.write(commands(h));
             if (fast_) sim_t_ += dt_;
             refresh_state();
@@ -927,6 +975,8 @@ private:
     Freshness ref_fresh_, rot_fresh_;
     Quat pelvis_ref_{1, 0, 0, 0}, link_ref_{1, 0, 0, 0};
     bool pelvis_ref_valid_{false}, link_ref_valid_{false};
+    Quat link_ref_baseline_{1, 0, 0, 0};
+    bool seated_{false};
     std::FILE* events_{nullptr};
     SteadyClock::time_point t0_;
     double sim_t_{0.0};
@@ -1107,7 +1157,7 @@ int main(int argc, char* argv[]) {
           << "  \"zero_mode\": " << json_str(cfg.zero_mode) << ",\n"
           << "  \"procedure\": " << json_str(cfg.procedure) << ",\n"
           << "  \"lifted\": {\"test_pose\": " << json_arr(cfg.test_pose) << ", \"load_direction\": " << cfg.load_dir
-          << ", \"preload\": " << cfg.preload << ", \"stop\": \"one-sided (outward only)\"},\n"
+          << ", \"preload\": " << cfg.preload << ", \"seat_link_rotation_deg\": " << cfg.seat_link_deg << ", \"stop\": \"one-sided (outward only)\"},\n"
           << "  \"method\": " << json_str(cfg.method) << ",\n"
           << "  \"method_a_kd_joint\": " << cfg.kd_a << ",\n"
           << "  \"method_b\": {\"torque_gain\": " << cfg.b_gain << ", \"max_rate\": " << cfg.b_max_rate << ", \"torque_filter\": "
@@ -1129,7 +1179,7 @@ int main(int argc, char* argv[]) {
           << ", \"rot_mount\": " << json_str(cfg.imu_rot_mount)
           << ", \"quaternion_order\": \"w,x,y,z (sensor to world; columns qw,qx,qy,qz)\", \"gyro\": \"rad/s, sensor frame\""
           << ", \"ref_mount_xyzw\": " << json_arr(cfg.ref_imu_mount_xyzw) << "},\n"
-          << "  \"abort\": {\"torque\": " << cfg.abort.torque << ", \"velocity\": " << cfg.abort.velocity << ", \"link_rotation_deg\": "
+          << "  \"abort\": {\"torque\": " << cfg.abort.torque << ", \"command_torque\": " << cfg.abort.command_torque << ", \"velocity\": " << cfg.abort.velocity << ", \"link_rotation_deg\": "
           << cfg.abort.link_rotation_deg << ", \"pelvis_tilt_deg\": " << cfg.abort.pelvis_tilt_deg << ", \"temperature\": "
           << cfg.abort.temperature << ", \"other_torque_fraction\": " << cfg.abort.other_torque_fraction << ", \"rated_torque\": "
           << json_arr(cfg.abort.rated_torque) << ", \"comm_timeout\": " << cfg.abort.comm_timeout
@@ -1345,6 +1395,11 @@ int main(int argc, char* argv[]) {
                 double q = q_hip + p.target / kpw + b.integ;
                 q = std::clamp(q, q_hip - cfg.b_max_offset, q_hip + cfg.b_max_offset);
                 q = std::clamp(q, b.q_prev - cfg.b_max_rate * dt, b.q_prev + cfg.b_max_rate * dt);
+                // commands() clamps q_des to the motor.yaml range anyway; clamp here so the loop state does not wind up
+                // past it (a step the range cannot reach then holds at the range edge, logged with its real torque)
+                const double q_r = std::clamp(q, test.cmd_lo(hip), test.cmd_hi(hip));
+                if (q_r != q) b.integ = q_r - q_hip - p.target / kpw;  // anti-windup at the range edge
+                q = q_r;
                 b.q_prev = q;
                 h.q_des = q;
                 h.position_mode = false;  // q_des - q is the load by design; the torque limit guards it
@@ -1381,6 +1436,7 @@ int main(int argc, char* argv[]) {
             PhaseOpts o{seq.duration() + (cfg.method == "A" ? cfg.handover : 0.0),
                         "Check run up to +-" + std::to_string(cfg.first_check_max) + " N*m."};
             o.link_check = true;
+            o.seat_link_ref = lifted;
             o.print_holds = true;
             e = test.run_phase("load_check", o, load_profile(seq, true, false, true, &b_check));
             if (e == End::Done) {
@@ -1422,6 +1478,7 @@ int main(int argc, char* argv[]) {
             PhaseOpts o{seq.duration() + extra, "Full sequence: " + std::to_string(cfg.seq.repeats) + " repetitions to +-" +
                                                     std::to_string(seq.max_abs_target()) + " N*m."};
             o.link_check = true;
+            o.seat_link_ref = lifted;  // no-op once load_check has seated it
             o.print_holds = true;
             e = test.run_phase("load", o, load_profile(seq, handover, true, false, &b_load));
             q_hip = test.last_hip().q_des;  // A: the angle the hand-back closed kp around; B: the last q_des
@@ -1429,6 +1486,7 @@ int main(int argc, char* argv[]) {
         if (e == End::Done) {
             PhaseOpts o{cfg.baseline, "Baseline after loading, clamped."};
             o.link_check = true;
+            o.restore_baseline_link_ref = lifted;
             if (lifted) {
                 // the hand-back closed kp where the preload left the rotor (a few mrad into the stop): ease back over 2 s to
                 // the pre-load angle, so baseline_post and axiscal_post start from the same unloaded contact as before
