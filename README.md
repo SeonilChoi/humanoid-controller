@@ -200,7 +200,7 @@ readings should be near 0). Ctrl+C stops.
 no policy). Every IMU in the robot yaml `sensors` list is logged at `policy.control_dt` to `<log_file>_imu_<stamp>.csv`
 and printed at 5 Hz (roll / pitch / yaw, gyro, |acc|, temperature); an IMU rotating faster than 30 deg/s is marked
 `<== MOVING`, so turning one sensor by hand shows its name and index. `robot_olaf_exp.yaml` is `robot_olaf.yaml` with
-the Xsens plus four iAHRS IMUs (`sensor_exp.yaml`; the policy still uses only `imu_body`):
+the Xsens plus two iAHRS IMUs (`sensor_exp.yaml`, /dev/iAHRS0 and /dev/iAHRS1; the policy still uses only `imu_body`):
 `./ARTI-H1 ../config/robot/ARTI-H1/robot_olaf_exp.yaml --no-imu-calib --no-torque --no-homing`
 
 **Branch `arti-h1-olaf`**: the Olaf method (arXiv 2512.16705; training project

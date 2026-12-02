@@ -582,7 +582,7 @@ def write_readme(out, meta, axis, fit, warnings, run_dir):
     L.append(f"| Walking gains, tested hip roll (joint side) | kp {meta['walk_kp_joint'][meta['hip_index']]:.2f} N*m/rad, kd {meta['walk_kd_joint'][meta['hip_index']]:.3f} N*m*s/rad |")
     im = meta["imu"]
     L.append(f"| Reference IMU | index {im['ref_index']}, {im['ref_type']} {im['ref_device']}, mount (x y z w) {im['ref_mount_xyzw']} |")
-    L.append(f"| Rotation IMU | index {im['rot_index']}, {im['rot_type']} {im['rot_device']}, model: {im['rot_model'] or 'not recorded'} |")
+    L.append(f"| Rotation IMU | index {im['rot_index']}, {im['rot_type']} {im['rot_device']}, model: {im['rot_model'] or 'not recorded'}, mount: {im.get('rot_mount') or 'not recorded'} (the analysis does not use it: the axis comes from the axis calibration) |")
     L.append(f"| Quaternion order | {im['quaternion_order']} |")
     L.append(f"| Hip roll temperature start / end | {meta['hip_temperature_start']} / {meta['hip_temperature_end']} C |")
     L.append(f"| Loop overruns | {meta['loop_overruns']} |\n")
