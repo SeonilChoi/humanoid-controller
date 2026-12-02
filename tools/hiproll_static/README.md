@@ -198,7 +198,7 @@ the link.
 | File | Content |
 |---|---|
 | `holds_<leg>.csv` | per averaging window: leg, phase, rep, step, target, direction, mean / std of τ, τ_ff, q_des, q_e, q_l, Δq_e, Δq_l, δ |
-| `axis_cal_<leg>.json` | axis n (ref IMU and pelvis frame), URDF hip roll axis and the angle between them, slope q_l–q_e (and with the swing torque as a second regressor), off-axis rotation, rotation IMU time offset; pre and post |
+| `axis_cal_<leg>.json` | axis n in the rotation IMU frame and its angle to that IMU's z axis (the mount record puts z along the motor axis), slope q_l–q_e (and with the swing torque as a second regressor), off-axis rotation, rotation IMU time offset; pre and post |
 | `fit_<leg>.json` | c for all / increasing / decreasing / positive / negative holds, per repetition with mean ± std, R², residuals, hysteresis, zero-torque jump (backlash), link rotation check, torque consistency (A: τ / τ_ff, B: τ / kp(q_des − q_e)), baselines |
 | `fig_delta_tau_<leg>.pdf`, `fig_residual_<leg>.pdf` | SciencePlots science + ieee, black text, navy `#1F4E79` / accent `#B5523B` only |
 | `README.md` | the run's record and results, with every anomaly the analysis found |
@@ -212,6 +212,11 @@ Notes on the analysis:
   real compliance makes q_l lag q_e: slope ≈ 1/(1 + c·k_gravity). A plain slope below 0.95 is therefore not by itself an
   IMU fault. The second regression (q_l = a·Δq_e + β·τ) is a diagnostic. β is not a clean estimate of c, because the reported
   torque also contains rotor friction and inertia.
+- **Frame of q_l (12-02).** q_l is taken in the rotation IMU frame (right difference R_rel0^T R_rel) without the
+  component about the vertical. There the hip roll axis is fixed whatever the two AHRS headings do; in the reference
+  frame it turned with their heading difference (`hiproll_20261202_133300_R`: 90° between axiscal_pre and
+  axiscal_post, c 1.51 → 1.18 mrad/(N·m) once fixed, R² 0.80 → 0.93). On the robot n lands within 1.5–2.3° of the
+  iAHRS z axis, as the mount record says, and moves 0.4° pre to post.
 - **Axis direction.** The guide says "L +x, R −x". The URDF (`robot.urdf`: hip roll axis (−1, 0, 0) on both sides, right
   hip yaw origin rotated π about z) gives **L −x, R +x** in the pelvis frame. The analysis uses the URDF axis and reports
   the angle to it.

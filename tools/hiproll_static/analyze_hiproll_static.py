@@ -10,9 +10,11 @@ fig_residual_<leg>.pdf, README.md.
 Definitions
 - q_e: encoder angle of the tested hip roll (URDF joint convention), tau: torque reported by the driver.
 - q_l: rotation of the roll housing relative to the pelvis about the calibrated axis n: the rotation IMU (roll housing)
-  relative to the reference IMU (pelvis Xsens), R_rel = R_ref^T R_rot, and q_l = (log(R_rel R_rel0^T)) . n in the
-  reference IMU frame. n and its sign come from the free-motion axis calibration (axiscal_pre): the first principal
-  direction of the rotation vectors, signed so that q_l rises with q_e.
+  relative to the reference IMU (pelvis Xsens), R_rel = R_ref^T R_rot, and q_l = (log(R_rel0^T R_rel)) . n in the
+  ROTATION IMU frame, without the component about the vertical. In that frame the hip roll axis is fixed whatever the
+  two AHRS headings do (they differ and drift: 12-02 hiproll_20261202_133300_R, an axis taken in the reference frame
+  turned 90 deg about the vertical between axiscal_pre and axiscal_post). n and its sign come from the free-motion axis
+  calibration (axiscal_pre): the first principal direction of the rotation vectors, signed so that q_l rises with q_e.
 - delta = dq_e - dq_l per hold, relative to the first 0 N*m hold of the same repetition; c = slope of delta = c tau + b.
 - c covers the path from the pelvis IMU to the roll housing IMU, so it includes the tilt compliance of the hip yaw
   bearing (the same scope as the walking-data analysis, which also uses pelvis-referenced kinematics).
@@ -100,13 +102,13 @@ def rotvec(q):
     return v * scale[..., None]
 
 
-def drop_vertical(rv, q_ref):
-    """Remove from rotation vectors rv (left differences in the reference IMU frame) their component about the vertical
-    seen by the reference IMU orientation q_ref. Each AHRS keeps its own heading, and a heading drift of either one shows
+def drop_vertical(rv, q_frame):
+    """Remove from rotation vectors rv (expressed in an IMU frame) their component about the vertical seen by that IMU's
+    orientation q_frame (here the rotation IMU: q_l uses right differences in its frame). Each AHRS keeps its own heading, and a heading drift of either one shows
     up in the relative rotation only about the vertical (12-02: pelvis Xsens up to 0.17 deg/s on the bolted pelvis,
     hiproll_20261202_132031_R q_l drifted 108 mrad/min in the unloaded baseline). The hip roll axis is horizontal, so
     its rotation is kept; the controller's link check does the same (rotation_without_heading)."""
-    up = np.einsum("nji,j->ni", qmat(q_ref), np.array([0.0, 0.0, 1.0]))  # R^T e_z
+    up = np.einsum("nji,j->ni", qmat(q_frame), np.array([0.0, 0.0, 1.0]))  # R^T e_z
     return rv - np.sum(rv * up, axis=1, keepdims=True) * up
 
 
@@ -218,7 +220,7 @@ def axis_calibration(ph, hip, mount_R, urdf_axis, warnings, label):
     def axis_from(offset):
         q_rel = rel_at(t, offset)
         q0 = qmean(q_rel[still])
-        rv = drop_vertical(rotvec(qmul(q_rel, qconj(q0))), q_interp(ref["t"], q_ref_all, t))
+        rv = drop_vertical(rotvec(qmul(qconj(q0), q_rel)), q_interp(rot["t"], q_rot_all, t + offset))
         _, _, vt = np.linalg.svd(rv[sine], full_matrices=False)
         n = vt[0]
         dqe = qe - qe[still].mean()
@@ -233,8 +235,9 @@ def axis_calibration(ph, hip, mount_R, urdf_axis, warnings, label):
     tr = rot["t"]
     in_sine = (tr >= t_sine0) & (tr <= t[sine][-1])
     q_rel_r = qmul(qconj(q_interp(ref["t"], q_ref_all, tr)), q_rot_all)
-    w_rel = np.einsum("nij,nj->ni", qmat(q_rel_r), imu_g(rot)) - np.stack(
-        [np.interp(tr, ref["t"], imu_g(ref)[:, k]) for k in range(3)], -1)
+    # relative angular rate in the rotation IMU frame (where n lives): w_rot - R_rel^T w_ref
+    w_rel = imu_g(rot) - np.einsum("nji,nj->ni", qmat(q_rel_r), np.stack(
+        [np.interp(tr, ref["t"], imu_g(ref)[:, k]) for k in range(3)], -1))
     s = w_rel @ n0
     grid = np.arange(t[sine][0] + 0.5, t[sine][-1] - 0.5, 0.001)
     v = np.interp(grid, t, dq)
@@ -261,10 +264,10 @@ def axis_calibration(ph, hip, mount_R, urdf_axis, warnings, label):
     A = np.c_[dqe[sine], tau[sine], np.ones(int(sine.sum()))]
     coef_t, *_ = np.linalg.lstsq(A, ql[sine], rcond=None)
     perp = rv[sine] - np.outer(ql[sine], n)
-    n_pelvis = mount_R @ n
     res = dict(
-        n_ref_imu=n.tolist(), n_pelvis=n_pelvis.tolist(), urdf_axis_pelvis=urdf_axis.tolist(),
-        angle_to_urdf_axis_deg=angle_deg(n_pelvis, urdf_axis),
+        n_rot_imu=n.tolist(), urdf_axis_pelvis=urdf_axis.tolist(),
+        # the mount record puts the rotation IMU z axis along the hip roll motor axis
+        angle_to_rot_imu_z_deg=float(min(angle_deg(n, [0.0, 0.0, 1.0]), angle_deg(n, [0.0, 0.0, -1.0]))),
         slope_ql_vs_qe=f["slope"], intercept=f["intercept"], r2=f["r2"], slope_se=f["slope_se"],
         slope_in_0p95_1p05=bool(0.95 <= f["slope"] <= 1.05),
         slope_ql_vs_qe_with_tau=float(coef_t[0]), tau_coefficient_rad_per_Nm=float(coef_t[1]),
@@ -291,7 +294,7 @@ def q_link_series(ph, n, q_rel_ref, offset):
     m, ref, rot = ph["motors"], ph["imu_ref"], ph["imu_rot"]
     qr = q_interp(ref["t"], imu_q(ref), m["t"])
     qo = q_interp(rot["t"], imu_q(rot), m["t"] + offset)
-    rv = drop_vertical(rotvec(qmul(qmul(qconj(qr), qo), qconj(q_rel_ref))), qr)
+    rv = drop_vertical(rotvec(qmul(qconj(q_rel_ref), qmul(qconj(qr), qo))), qo)
     return rv @ np.asarray(n)
 
 
@@ -492,12 +495,12 @@ def main():
     pre = axis["axiscal_pre"]
     if "axiscal_post" in axis:
         post = axis["axiscal_post"]
-        axis["pre_post_axis_angle_deg"] = angle_deg(pre["n_ref_imu"], post["n_ref_imu"])
+        axis["pre_post_axis_angle_deg"] = angle_deg(pre["n_rot_imu"], post["n_rot_imu"])
         axis["pre_post_slope_change"] = post["slope_ql_vs_qe"] - pre["slope_ql_vs_qe"]
     axis["guide_axis_statement"] = "test guide 5.1: L +x, R -x in the pelvis frame; the URDF gives the axis above"
     json.dump(axis, open(os.path.join(out, f"axis_cal_{leg}.json"), "w"), indent=2)
 
-    n, offset = pre["n_ref_imu"], pre["rot_imu_time_offset_s"]
+    n, offset = pre["n_rot_imu"], pre["rot_imu_time_offset_s"]
     if phases["baseline_pre"] is None:
         sys.exit("baseline_pre missing")
     bp = phases["baseline_pre"]
@@ -601,10 +604,8 @@ def write_readme(out, meta, axis, fit, warnings, run_dir):
     post = axis.get("axiscal_post", {})
     def row(name, key, fmt):
         L.append(f"| {name} | {fmt.format(pre[key])} | {fmt.format(post[key]) if key in post else '-'} |")
-    row("axis n (ref IMU frame)", "n_ref_imu", "{}")
-    row("axis n (pelvis frame)", "n_pelvis", "{}")
-    row("URDF hip roll axis (pelvis frame)", "urdf_axis_pelvis", "{}")
-    row("angle n to URDF axis (deg)", "angle_to_urdf_axis_deg", "{:.2f}")
+    row("axis n (rotation IMU frame)", "n_rot_imu", "{}")
+    row("angle n to the rotation IMU z axis (deg; mount record: z along the motor axis)", "angle_to_rot_imu_z_deg", "{:.2f}")
     row("slope q_l vs q_e", "slope_ql_vs_qe", "{:.4f}")
     row("R^2", "r2", "{:.5f}")
     row("slope q_l vs q_e, with tau regressor", "slope_ql_vs_qe_with_tau", "{:.4f}")
