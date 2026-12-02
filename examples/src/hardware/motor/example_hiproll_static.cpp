@@ -521,7 +521,10 @@ struct PhaseOpts {
     // over the first ref_capture s of the phase's first averaging window (the first preload hold, leg on the stop) the
     // link reference is captured again, and from then on the normal limit applies.
     bool seat_link_ref{false};
-    bool restore_baseline_link_ref{false};  // back to the baseline_pre reference (the leg eases back off the stop)
+    // back to the baseline_pre reference, with the seat limit: the leg eases back across the gap off the stop, and at the
+    // phase start it is still where the preload left it (12-02 hiproll_20261202_132031_R: 3.1 deg of seat travel, so the
+    // first sample read 3.9 deg against the 2 deg limit and aborted baseline_post)
+    bool restore_baseline_link_ref{false};
 };
 
 class Test {
@@ -726,7 +729,7 @@ public:
             }
             if (std::string(hip.seg) == "avg") acc.add(hip, st_[hip_], in.link_rotation);
             AbortCfg ab = cfg_.abort;
-            if (seating) ab.link_rotation_deg = cfg_.seat_link_deg;
+            if (seating || opt.restore_baseline_link_ref) ab.link_rotation_deg = cfg_.seat_link_deg;
             const std::string why = check(ab, in);
             if (!why.empty()) {
                 abort_reason_ = why;

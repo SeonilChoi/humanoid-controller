@@ -100,6 +100,16 @@ def rotvec(q):
     return v * scale[..., None]
 
 
+def drop_vertical(rv, q_ref):
+    """Remove from rotation vectors rv (left differences in the reference IMU frame) their component about the vertical
+    seen by the reference IMU orientation q_ref. Each AHRS keeps its own heading, and a heading drift of either one shows
+    up in the relative rotation only about the vertical (12-02: pelvis Xsens up to 0.17 deg/s on the bolted pelvis,
+    hiproll_20261202_132031_R q_l drifted 108 mrad/min in the unloaded baseline). The hip roll axis is horizontal, so
+    its rotation is kept; the controller's link check does the same (rotation_without_heading)."""
+    up = np.einsum("nji,j->ni", qmat(q_ref), np.array([0.0, 0.0, 1.0]))  # R^T e_z
+    return rv - np.sum(rv * up, axis=1, keepdims=True) * up
+
+
 def qmean(q):
     """Chordal mean of a quaternion cloud (sign-aligned, normalised)."""
     q = np.asarray(q, float)
@@ -208,7 +218,7 @@ def axis_calibration(ph, hip, mount_R, urdf_axis, warnings, label):
     def axis_from(offset):
         q_rel = rel_at(t, offset)
         q0 = qmean(q_rel[still])
-        rv = rotvec(qmul(q_rel, qconj(q0)))
+        rv = drop_vertical(rotvec(qmul(q_rel, qconj(q0))), q_interp(ref["t"], q_ref_all, t))
         _, _, vt = np.linalg.svd(rv[sine], full_matrices=False)
         n = vt[0]
         dqe = qe - qe[still].mean()
@@ -281,7 +291,7 @@ def q_link_series(ph, n, q_rel_ref, offset):
     m, ref, rot = ph["motors"], ph["imu_ref"], ph["imu_rot"]
     qr = q_interp(ref["t"], imu_q(ref), m["t"])
     qo = q_interp(rot["t"], imu_q(rot), m["t"] + offset)
-    rv = rotvec(qmul(qmul(qconj(qr), qo), qconj(q_rel_ref)))
+    rv = drop_vertical(rotvec(qmul(qmul(qconj(qr), qo), qconj(q_rel_ref))), qr)
     return rv @ np.asarray(n)
 
 
