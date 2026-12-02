@@ -669,7 +669,7 @@ public:
             if (ref_fresh_.stale(tn, cfg_.abort.comm_timeout)) in.imu_stale = "reference IMU (index " + std::to_string(cfg_.imu_ref_index) + ")";
             if (rot_fresh_.stale(tn, cfg_.abort.comm_timeout)) in.imu_stale = "rotation IMU (index " + std::to_string(cfg_.imu_rot_index) + ")";
             in.link_valid = opt.link_check && link_ref_valid_;
-            in.link_rotation = qangle(qmul(q_rel, qconj(link_ref_)));
+            in.link_rotation = rotation_without_heading(qmul(q_rel, qconj(link_ref_)), ref_.q);  // AHRS heading drift removed
             in.pelvis_valid = pelvis_ref_valid_ && !opt.returning;
             if (opt.returning) {
                 in.imu_stale.clear();

@@ -82,6 +82,26 @@ inline double tilt_change(const Quat& q, const Quat& q_ref) {
     return std::acos(c);
 }
 
+// Rotation (rad) of dq without its component about the vertical. dq is a left difference in the reference (pelvis) IMU
+// frame, q_rel(t) * conj(q_rel_ref) with q_rel = conj(q_ref) * q_rot; q_ref is the current reference IMU orientation.
+// A heading drift of either AHRS (each has its own heading reference) shows up in dq as a rotation about the vertical
+// only: 12-02 robot (hiproll_20261202_111650_R) the pelvis Xsens heading ran at -0.17 deg/s on the bolted pelvis and the
+// total angle reached 2.1 deg in 12 s of an unloaded baseline, while the heading-free part stayed below 0.06 deg. The hip
+// roll axis is horizontal, so a real roll-housing rotation (and any tilt) is kept in full; a rotation about the vertical
+// (yaw slip) is not checked here.
+inline double rotation_without_heading(const Quat& dq, const Quat& q_ref) {
+    Quat q = qnorm(dq);
+    if (q[0] < 0.0) q = {-q[0], -q[1], -q[2], -q[3]};
+    const double s = std::sqrt(q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (s < 1e-12) return 0.0;
+    const double ang = 2.0 * std::atan2(s, q[0]);
+    Vec3 v{q[1] / s * ang, q[2] / s * ang, q[3] / s * ang};
+    const Vec3 up = qrot(qconj(q_ref), {0.0, 0.0, 1.0});
+    const double c = v[0] * up[0] + v[1] * up[1] + v[2] * up[2];
+    for (int i = 0; i < 3; ++i) v[i] -= c * up[i];
+    return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Load sequence (guide 3.3): per repetition the target list, each step = ramp + settle + averaging window; a rest at
 // 0 N*m between repetitions.
@@ -189,7 +209,7 @@ private:
 struct AbortCfg {
     double torque{11.0};              // |tau| of the tested hip roll, N*m (reported)
     double velocity{0.5};             // |dq| of the tested hip roll, rad/s
-    double link_rotation_deg{2.0};    // rotation of the roll housing relative to the pelvis since the clamped baseline
+    double link_rotation_deg{2.0};    // roll housing vs pelvis since the clamped baseline, heading part removed
     double pelvis_tilt_deg{1.0};      // pelvis IMU roll / pitch change since the start
     double temperature{60.0};         // tested hip roll motor, deg C
     double other_torque_fraction{0.8};
@@ -231,7 +251,7 @@ inline std::string check(const AbortCfg& a, const CheckInput& in) {
     } else if (std::abs(in.dq[h]) > a.velocity) {
         why << kJointNames[h] << " velocity " << in.dq[h] << " rad/s > " << a.velocity << " (clamp loose?)";
     } else if (in.link_valid && in.link_rotation > a.link_rotation_deg * DEG) {
-        why << "roll housing rotated " << in.link_rotation / DEG << " deg relative to the pelvis > " << a.link_rotation_deg
+        why << "roll housing rotated " << in.link_rotation / DEG << " deg relative to the pelvis (heading removed) > " << a.link_rotation_deg
             << " (clamp or jig slipping?)";
     } else if (in.pelvis_valid && in.pelvis_tilt > a.pelvis_tilt_deg * DEG) {
         why << "pelvis IMU tilt changed " << in.pelvis_tilt / DEG << " deg > " << a.pelvis_tilt_deg << " (pelvis plate lifting?)";

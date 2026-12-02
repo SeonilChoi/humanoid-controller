@@ -110,7 +110,9 @@ abort:                        # guide section 4; any trip ramps the hip roll tor
   # reported / tau_ff; above 1.05, stop (q) and raise this to 12 or lower the largest step to 9 N*m.
   torque: 11.0
   velocity: 0.5               # rad/s, tested hip roll
-  link_rotation_deg: 2.0      # roll housing vs pelvis since the clamped baseline (both IMUs; clamped phases only)
+  # roll housing vs pelvis since the clamped baseline (both IMUs; clamped phases only), WITHOUT the rotation about the
+  # vertical: the AHRS headings drift (12-02: pelvis Xsens -0.17 deg/s on the bolted pelvis tripped the total angle)
+  link_rotation_deg: 2.0
   pelvis_tilt_deg: 1.0        # pelvis IMU roll / pitch change since axiscal_pre
   temperature: 60.0           # C, tested hip roll motor
   other_torque_fraction: 0.8  # of rated_torque, every other joint
