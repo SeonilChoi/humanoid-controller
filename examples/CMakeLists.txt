@@ -21,6 +21,10 @@ target_link_libraries(example_imu PRIVATE sensor)
 
 add_executable(example_dualsense src/hardware/joy/example_dualsense.cpp)
 target_link_libraries(example_dualsense PRIVATE joy)
+
+add_executable(example_f710 src/hardware/joy/example_f710.cpp)
+target_link_libraries(example_f710 PRIVATE joy)
+
 add_executable(example_sysid src/hardware/motor/example_sysid.cpp)
 target_link_libraries(example_sysid PRIVATE motor yaml-cpp)
 
