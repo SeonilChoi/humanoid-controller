@@ -1,0 +1,22 @@
+t,phase,event,leg,rep,step,target_tau,note
+2.201415,setup,hip_temperature_start,L,0,-1,0.000,26.000000
+2.201591,setup,procedure_lifted,L,0,-1,0.000,clamp on from the start; load direction -1; preload 2.000000
+2.201929,start_hold,phase_start,L,0,-1,0.000,prompt
+2.202174,start_hold,seg_hold,L,0,-1,0.000,
+2.702076,start_hold,pelvis_reference,L,0,-1,0.000,250 samples
+5.214083,start_hold,operator_continue,L,0,-1,0.000,
+5.214387,start_hold,rot_imu_rate,L,0,-1,0.000,298 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+5.214416,start_hold,phase_end,L,0,-1,0.000,done
+5.215043,axiscal_pre,phase_start,L,0,-1,0.000,prompt
+5.215245,axiscal_pre,seg_still,L,0,-1,0.000,
+5.715220,axiscal_pre,pelvis_reference,L,0,-1,0.000,250 samples
+15.215328,axiscal_pre,seg_sine,L,0,-1,0.000,
+17.049397,axiscal_pre,abort,L,0,-1,0.000,left_hip_roll velocity 0.566095 rad/s > 0.5 (clamp loose?)
+17.050102,axiscal_pre,rot_imu_rate,L,0,-1,0.000,1164 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+17.550325,axiscal_pre,phase_end,L,0,-1,0.000,abort
+17.550749,end_hold,phase_start,L,0,-1,0.000,prompt
+17.550934,end_hold,seg_hold,L,0,-1,0.000,
+51.574906,end_hold,operator_continue,L,0,-1,0.000,
+51.577110,end_hold,rot_imu_rate,L,0,-1,0.000,3353 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+51.577166,end_hold,phase_end,L,0,-1,0.000,done
+51.577279,end,hip_temperature_end,L,0,-1,0.000,26.000000
