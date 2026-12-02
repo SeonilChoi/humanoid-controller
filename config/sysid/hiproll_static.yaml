@@ -27,10 +27,18 @@ lifted:
   test_pose: [0.0, 0.0, 0.0, 0.0, 0.43633, 0.43633, -0.87266, -0.87266, -0.43633, -0.43633, 0.0, 0.0]
   # sign of the hip roll angle that pushes the leg OUTWARD (into the stop). URDF: left axis -x, right +x in the pelvis
   # frame, so outward is q < 0 on both legs. If wrong, the leg swings away at the preload in the check run and the
-  # roll-housing rotation abort (2 deg) stops it: flip the sign then.
+  # seat limit (seat_link_rotation_deg) stops it: flip the sign then.
   load_direction: {L: -1, R: -1}
-  preload: 0.5                # N*m into the stop between steps / repetitions (the leg must not leave the stop)
-  steps: [0.5, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0.5]   # N*m magnitudes, applied as load_direction x steps
+  # N*m into the stop between steps / repetitions (the leg must not leave the stop). 12-02 robot
+  # (hiproll_20261202_123037_R): the leg hung ~25 mrad off the stop and 0.5 N*m did not close the gap (the hanging leg's
+  # gravity torque, ~19 N*m/rad, balanced it first). 2 N*m needs ~0.1 rad of free swing from gravity alone, so method B
+  # pushes the leg across the gap onto the stop, and the first preload hold is where the link reference is taken again.
+  preload: 2.0
+  steps: [2, 4, 6, 8, 10, 8, 6, 4, 2]   # N*m magnitudes (>= preload), applied as load_direction x steps
+  # deg, link rotation limit while the preload seats the leg (baseline_pre reference, gap + preload travel). After the
+  # first preload hold the reference is taken again and abort.link_rotation_deg applies. A wrong load_direction swings
+  # the leg away freely (gravity alone reaches 2 N*m only near 6 deg), so this limit also stops that.
+  seat_link_rotation_deg: 5.0
 
 # Zero.
 # current (lifted): the pose at start-up becomes 0 = the joint zero the robot sits in; motor.yaml min / max apply.
@@ -109,6 +117,10 @@ abort:                        # guide section 4; any trip ramps the hip roll tor
   # estimate (up to 17 % off the command in the walking analysis). After load_check the program prints
   # reported / tau_ff; above 1.05, stop (q) and raise this to 12 or lower the largest step to 9 N*m.
   torque: 11.0
+  # N*m, |kp (q_des - q) + tau_ff| of the tested hip roll. Method B steers q_des by the reported torque, so a reading that
+  # is low or offset would let the real load grow while the torque check above stays quiet; this one does not use the
+  # reading. Above the torque limit: it also carries the loop's overshoot and the reading's scale (dry run 0.95 -> 10.5).
+  command_torque: 13.0
   velocity: 0.5               # rad/s, tested hip roll
   # roll housing vs pelvis since the clamped baseline (both IMUs; clamped phases only), WITHOUT the rotation about the
   # vertical: the AHRS headings drift (12-02: pelvis Xsens -0.17 deg/s on the bolted pelvis tripped the total angle)
