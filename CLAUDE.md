@@ -45,7 +45,7 @@ Other flags: `--imu-calib` / `--no-imu-calib` (default `policy.imu_still_time: 1
 convergence), `--blind-imu`, `--model <onnx>`, `--no-torque` (home, then both legs limp: put the robot on the
 jig at the joint zero and read the suggested `homing_offset` per motor; README), `--no-homing` (IMU test only: motor
 ports and joystick are never opened; every IMU in the yaml `sensors` is logged to `<log_file>_imu_<stamp>.csv` and
-printed, the rotating one is marked; `robot_olaf_exp.yaml` = robot_olaf.yaml + four iAHRS IMUs, not used by the policy).
+printed, the rotating one is marked; `robot_olaf_exp.yaml` = robot_olaf.yaml + two iAHRS IMUs (iAHRS0 / iAHRS1), not used by the policy).
 Ctrl+C stops and flushes the log.
 Hip roll static compliance test on the jig (12-02): `./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml
 ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L|R [--dry-run --fast]`, analysis

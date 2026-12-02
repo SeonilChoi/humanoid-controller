@@ -1,7 +1,7 @@
 name: robot
 
 motor_manager_config_file: ../config/robot/ARTI-H1/motor.yaml
-# EXPERIMENT copy of robot_olaf.yaml: only the sensor parts differ (sensor_exp.yaml: Xsens + four iAHRS, and the
+# EXPERIMENT copy of robot_olaf.yaml: only the sensor parts differ (sensor_exp.yaml: Xsens + two iAHRS, and the
 # 'sensors' list below). The policy still uses imu_body (Xsens). IMU test without motors:
 #   ./ARTI-H1 ../config/robot/ARTI-H1/robot_olaf_exp.yaml --no-imu-calib --no-torque --no-homing
 sensor_manager_config_file: ../config/robot/ARTI-H1/sensor_exp.yaml
@@ -60,16 +60,6 @@ sensors:
     orientation: [0.0, 0.0, 0.0, 1.0]
   - name: imu_iahrs_1
     index: 2
-    frame: pelvis
-    translation: [0.0, 0.0, 0.0]
-    orientation: [0.0, 0.0, 0.0, 1.0]
-  - name: imu_iahrs_2
-    index: 3
-    frame: pelvis
-    translation: [0.0, 0.0, 0.0]
-    orientation: [0.0, 0.0, 0.0, 1.0]
-  - name: imu_iahrs_3
-    index: 4
     frame: pelvis
     translation: [0.0, 0.0, 0.0]
     orientation: [0.0, 0.0, 0.0, 1.0]

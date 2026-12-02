@@ -58,11 +58,14 @@ move_speed: 0.1               # rad/s, peak joint speed of the slow minimum-jerk
 urdf_file: ../config/robot/ARTI-H1/robot.urdf   # copied into the run directory; the analysis takes the hip roll axis from it
 
 imu:
-  sensor_config: ../config/robot/ARTI-H1/sensor_exp.yaml   # Xsens (index 0) + four iAHRS (1..4)
+  sensor_config: ../config/robot/ARTI-H1/sensor_exp.yaml   # Xsens (index 0) + iAHRS0 (1) + iAHRS1 (2); all must be plugged in
   ref_index: 0                # pelvis Xsens MTi-3
   ref_mount_xyzw: [0.0, 0.0, 0.0, 1.0]   # Xsens frame in the pelvis frame (robot_olaf.yaml imu_body orientation, x y z w)
   rot_index: {L: 1, R: 2}     # rotation IMU on the tested roll housing back cover: SET THIS to the port actually used
   rot_model: "iAHRS (CP2102 USB serial, imu::Iahrs driver)"   # model name for the README; check the label on the unit
+  # record only (meta.json, analysis README). Not needed for the result: the link angle uses the rotation change
+  # relative to the pelvis IMU, in which the mount cancels, and the axis is found by the axis calibration.
+  rot_mount: "x axis up, z axis pointing away from the hip roll motor (roll housing back cover)"
 
 # Method A (recommended): hip roll kp = 0, kd below, tau_ff in steps. The Unitree command packet carries tau_ff
 # (unitree_driver.hpp encode, bytes 3-4) and the drivers in this repo never used it before this test, so whether the

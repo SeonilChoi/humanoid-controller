@@ -132,6 +132,7 @@ struct Config {
     int imu_ref_index{0};
     int imu_rot_index{1};
     std::string imu_rot_model;
+    std::string imu_rot_mount;  // record only: the analysis is independent of the rotation IMU mount
     std::array<double, 4> ref_imu_mount_xyzw{0.0, 0.0, 0.0, 1.0};
     std::string urdf_file;
     std::string method{"A"};
@@ -181,6 +182,7 @@ Config load_config(const std::string& file, char leg) {
     c.imu_ref_index = imu["ref_index"].as<int>(0);
     c.imu_rot_index = imu["rot_index"][std::string(1, leg)].as<int>();
     c.imu_rot_model = imu["rot_model"].as<std::string>("");
+    c.imu_rot_mount = imu["rot_mount"].as<std::string>("");
     const auto m = imu["ref_mount_xyzw"].as<std::vector<double>>();
     if (m.size() != 4) throw std::runtime_error("imu.ref_mount_xyzw needs 4 values");
     std::copy(m.begin(), m.end(), c.ref_imu_mount_xyzw.begin());
@@ -1061,9 +1063,15 @@ int main(int argc, char* argv[]) {
     if (dry) {
         backend = std::make_unique<DryBackend>(cfg.dry, hip, urdf_hip_roll_axis(leg));
     } else {
-        auto r = std::make_unique<RealBackend>(argv[1], cfg, info);
-        real = r.get();
-        backend = std::move(r);
+        try {  // opens every motor port and every sensor in sensor_config
+            auto r = std::make_unique<RealBackend>(argv[1], cfg, info);
+            real = r.get();
+            backend = std::move(r);
+        } catch (const std::exception& ex) {
+            std::cerr << "[hiproll] cannot open the hardware: " << ex.what() << "\n[hiproll] check the motor ports, and that every sensor in " << cfg.sensor_config
+                      << " must be plugged in (remove unused ones from that file)." << std::endl;
+            return 1;
+        }
     }
 
     Test test(cfg, info, *backend, leg, dry, fast, dir, stem);
@@ -1114,6 +1122,7 @@ int main(int argc, char* argv[]) {
           << "  \"imu\": {\"ref_index\": " << cfg.imu_ref_index << ", \"ref_type\": " << json_str(ref_type) << ", \"ref_device\": "
           << json_str(ref_dev) << ", \"rot_index\": " << cfg.imu_rot_index << ", \"rot_type\": " << json_str(rot_type)
           << ", \"rot_device\": " << json_str(rot_dev) << ", \"rot_model\": " << json_str(cfg.imu_rot_model)
+          << ", \"rot_mount\": " << json_str(cfg.imu_rot_mount)
           << ", \"quaternion_order\": \"w,x,y,z (sensor to world; columns qw,qx,qy,qz)\", \"gyro\": \"rad/s, sensor frame\""
           << ", \"ref_mount_xyzw\": " << json_arr(cfg.ref_imu_mount_xyzw) << "},\n"
           << "  \"abort\": {\"torque\": " << cfg.abort.torque << ", \"velocity\": " << cfg.abort.velocity << ", \"link_rotation_deg\": "

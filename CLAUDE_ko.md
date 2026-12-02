@@ -39,7 +39,7 @@ cd ~/humanoid_controller_olaf/build
 `--blind-imu`, `--model <onnx>`, `--no-torque`(호밍 후 양쪽 다리 모두 힘을 풀어, 지그에 올려 관절 영점에 맞추고
 모터별 추천 `homing_offset`을 읽는다; README), `--no-homing`(IMU 테스트만: 모터 포트와 조이스틱을 아예 열지 않고, yaml
 `sensors`의 모든 IMU를 `<log_file>_imu_<stamp>.csv`에 기록하고 출력하며, 회전 중인 IMU를 표시한다;
-`robot_olaf_exp.yaml` = robot_olaf.yaml + iAHRS IMU 4개, 정책은 사용하지 않음). Ctrl+C로 멈추면 로그가 저장된다.
+`robot_olaf_exp.yaml` = robot_olaf.yaml + iAHRS IMU 2개(iAHRS0 / iAHRS1), 정책은 사용하지 않음). Ctrl+C로 멈추면 로그가 저장된다.
 지그 위 엉덩이 롤 정적 컴플라이언스 시험(12-02): `./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml
 ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L|R [--dry-run --fast]`, 분석은
 `tools/hiproll_static/analyze_hiproll_static.py <run_dir>`; 절차와 산출물은 `tools/hiproll_static/README.md`.
