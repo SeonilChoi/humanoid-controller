@@ -44,6 +44,12 @@ python3 tools/hiproll_static/analyze_hiproll_static.py build/hiproll_logs/hiprol
 
 ### Procedure `lifted` (default, 12-02 jig with the foot plate)
 
+**`lifted.raise_legs: false` (default since 12-02 afternoon):** no raising. Put the legs by hand in the measurement pose
+before the start (hip roll on the clamp, hip yaw about 0, **both feet clear** of the foot plate and the jig, so the leg
+hangs only on the hip); that pose becomes the joint zero (motor.yaml ranges apply around it). `start_hold` → Enter →
+measurement (from `axiscal_pre` as below) → `end_hold` holds the legs; support them, then Enter damps every joint.
+The table below is the `raise_legs: true` sequence.
+
 The robot sits on the jig at the **joint zero** (20 / −40 / 20 deg seen from the floor; motor angle 0) with the hip roll
 clamp **already attached**. The clamp is a **one-sided stop**: it only keeps the leg from swinging outward. So every
 torque presses the leg outward into the stop, and the hip roll never goes below a small preload while it is

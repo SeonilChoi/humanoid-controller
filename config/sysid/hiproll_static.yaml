@@ -21,7 +21,12 @@
 procedure: lifted
 
 lifted:
-  # joint offsets from the start (zero) pose, isaac order. The legs raise by hip_pitch +25, knee -50, ankle_pitch -25 deg
+  # false (12-02): no raising. The legs are put by hand in the measurement pose before the start (hip roll on the clamp,
+  # hip yaw about 0, both feet clear of the foot plate and the jig); that pose becomes the joint zero, the test runs in it
+  # and the end holds the legs until Enter, then damps (support the legs). true: start at the joint zero on the jig,
+  # raise both legs by test_pose, lower them at the end.
+  raise_legs: false
+  # raise_legs true only: joint offsets from the start (zero) pose, isaac order. The legs raise by hip_pitch +25, knee -50, ankle_pitch -25 deg
   # (the old -45 / 90 / -45 zero; motor.yaml header: q_new = q_old + (+25, -50, -25) deg). Same signs as the walking
   # default_pose (0.336, -0.671, -0.336).
   test_pose: [0.0, 0.0, 0.0, 0.0, 0.43633, 0.43633, -0.87266, -0.87266, -0.43633, -0.43633, 0.0, 0.0]
