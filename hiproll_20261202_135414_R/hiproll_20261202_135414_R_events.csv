@@ -1,0 +1,138 @@
+t,phase,event,leg,rep,step,target_tau,note
+2.201440,setup,hip_temperature_start,R,0,-1,0.000,28.000000
+2.201624,setup,procedure_lifted,R,0,-1,0.000,clamp on from the start; load direction -1; preload 2.000000
+2.201951,start_hold,phase_start,R,0,-1,0.000,prompt
+2.202204,start_hold,seg_hold,R,0,-1,0.000,
+2.702112,start_hold,pelvis_reference,R,0,-1,0.000,250 samples
+3.342101,start_hold,operator_continue,R,0,-1,0.000,
+3.342222,start_hold,rot_imu_rate,R,0,-1,0.000,114 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+3.342240,start_hold,phase_end,R,0,-1,0.000,done
+3.342675,axiscal_pre,phase_start,R,0,-1,0.000,prompt
+3.342860,axiscal_pre,seg_still,R,0,-1,0.000,
+3.842835,axiscal_pre,pelvis_reference,R,0,-1,0.000,250 samples
+13.342975,axiscal_pre,seg_sine,R,0,-1,0.000,
+28.342874,axiscal_pre,seg_still,R,0,-1,0.000,
+38.345060,axiscal_pre,rot_imu_rate,R,0,-1,0.000,3461 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+38.345131,axiscal_pre,phase_end,R,0,-1,0.000,done
+38.345543,baseline_pre,phase_start,R,0,-1,0.000,prompt
+38.345715,baseline_pre,seg_baseline,R,0,-1,0.000,
+38.845696,baseline_pre,link_reference,R,0,-1,0.000,250 samples
+68.347556,baseline_pre,rot_imu_rate,R,0,-1,0.000,2967 samples, median interval 10.0 ms, max 20.1 ms (IMU timeout 50 ms)
+68.347608,baseline_pre,phase_end,R,0,-1,0.000,done
+68.348061,load_check,phase_start,R,0,-1,0.000,prompt
+68.348239,load_check,seg_ramp,R,0,0,-2.000,
+68.848330,load_check,seg_settle,R,0,0,-2.000,
+69.848305,load_check,seg_avg,R,0,0,-2.000,
+70.350278,load_check,link_reference_seated,R,0,0,-2.000,seated on the stop at -2.000 N*m: link reference captured again (251 samples); rotation since baseline_pre 4.121 deg, hip roll -0.081 rad
+71.848324,load_check,seg_ramp,R,0,1,-2.001,
+72.348292,load_check,seg_settle,R,0,1,-4.000,
+73.348291,load_check,seg_avg,R,0,1,-4.000,
+75.348325,load_check,seg_ramp,R,0,2,-3.999,
+75.848278,load_check,seg_settle,R,0,2,-2.000,
+76.848293,load_check,seg_avg,R,0,2,-2.000,
+78.848826,load_check,rot_imu_rate,R,0,-1,0.000,1040 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+78.848856,load_check,phase_end,R,0,2,-2.000,done
+78.849020,load_check,check_run_report,R,0,-1,0.000,printed
+78.849374,load_confirm,phase_start,R,0,-1,0.000,prompt
+78.849561,load_confirm,seg_wait,R,0,2,-2.000,
+170.371521,load_confirm,operator_continue,R,0,2,-2.000,
+170.377717,load_confirm,rot_imu_rate,R,0,-1,0.000,9051 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+170.377745,load_confirm,phase_end,R,0,2,-2.000,done
+170.378184,load,phase_start,R,0,-1,0.000,prompt
+170.378379,load,seg_ramp,R,1,0,-2.000,
+170.878457,load,seg_settle,R,1,0,-2.000,
+171.878422,load,seg_avg,R,1,0,-2.000,
+173.878494,load,seg_ramp,R,1,1,-2.001,
+174.378418,load,seg_settle,R,1,1,-4.000,
+175.378448,load,seg_avg,R,1,1,-4.000,
+177.378464,load,seg_ramp,R,1,2,-4.001,
+177.878521,load,seg_settle,R,1,2,-6.000,
+178.878414,load,seg_avg,R,1,2,-6.000,
+180.878454,load,seg_ramp,R,1,3,-6.001,
+181.378428,load,seg_settle,R,1,3,-8.000,
+182.378432,load,seg_avg,R,1,3,-8.000,
+184.378473,load,seg_ramp,R,1,4,-8.001,
+184.878412,load,seg_settle,R,1,4,-10.000,
+185.878427,load,seg_avg,R,1,4,-10.000,
+187.878456,load,seg_ramp,R,1,5,-9.999,
+188.378425,load,seg_settle,R,1,5,-8.000,
+189.378421,load,seg_avg,R,1,5,-8.000,
+191.378461,load,seg_ramp,R,1,6,-7.999,
+191.878428,load,seg_settle,R,1,6,-6.000,
+192.878424,load,seg_avg,R,1,6,-6.000,
+194.878448,load,seg_ramp,R,1,7,-5.999,
+195.378389,load,seg_settle,R,1,7,-4.000,
+196.378433,load,seg_avg,R,1,7,-4.000,
+198.378511,load,seg_ramp,R,1,8,-3.999,
+198.878436,load,seg_settle,R,1,8,-2.000,
+199.878448,load,seg_avg,R,1,8,-2.000,
+201.878458,load,seg_rest,R,1,-1,-2.000,
+211.878422,load,seg_ramp,R,2,0,-2.000,
+212.378423,load,seg_settle,R,2,0,-2.000,
+213.378408,load,seg_avg,R,2,0,-2.000,
+215.378490,load,seg_ramp,R,2,1,-2.001,
+215.878411,load,seg_settle,R,2,1,-4.000,
+216.878427,load,seg_avg,R,2,1,-4.000,
+218.878462,load,seg_ramp,R,2,2,-4.001,
+219.378563,load,seg_settle,R,2,2,-6.000,
+220.378423,load,seg_avg,R,2,2,-6.000,
+222.378485,load,seg_ramp,R,2,3,-6.001,
+222.878445,load,seg_settle,R,2,3,-8.000,
+223.878477,load,seg_avg,R,2,3,-8.000,
+225.878449,load,seg_ramp,R,2,4,-8.001,
+226.378411,load,seg_settle,R,2,4,-10.000,
+227.378413,load,seg_avg,R,2,4,-10.000,
+229.378468,load,seg_ramp,R,2,5,-9.999,
+229.878410,load,seg_settle,R,2,5,-8.000,
+230.878411,load,seg_avg,R,2,5,-8.000,
+232.878485,load,seg_ramp,R,2,6,-7.999,
+233.378425,load,seg_settle,R,2,6,-6.000,
+234.378458,load,seg_avg,R,2,6,-6.000,
+236.378473,load,seg_ramp,R,2,7,-5.999,
+236.878418,load,seg_settle,R,2,7,-4.000,
+237.878422,load,seg_avg,R,2,7,-4.000,
+239.878452,load,seg_ramp,R,2,8,-3.999,
+240.378430,load,seg_settle,R,2,8,-2.000,
+241.378421,load,seg_avg,R,2,8,-2.000,
+243.378450,load,seg_rest,R,2,-1,-2.000,
+253.378414,load,seg_ramp,R,3,0,-2.000,
+253.878424,load,seg_settle,R,3,0,-2.000,
+254.878459,load,seg_avg,R,3,0,-2.000,
+256.878467,load,seg_ramp,R,3,1,-2.001,
+257.378468,load,seg_settle,R,3,1,-4.000,
+258.378446,load,seg_avg,R,3,1,-4.000,
+260.378466,load,seg_ramp,R,3,2,-4.001,
+260.878424,load,seg_settle,R,3,2,-6.000,
+261.878435,load,seg_avg,R,3,2,-6.000,
+263.878466,load,seg_ramp,R,3,3,-6.001,
+264.378466,load,seg_settle,R,3,3,-8.000,
+265.378461,load,seg_avg,R,3,3,-8.000,
+267.378466,load,seg_ramp,R,3,4,-8.001,
+267.878432,load,seg_settle,R,3,4,-10.000,
+268.878589,load,seg_avg,R,3,4,-10.000,
+270.878593,load,seg_ramp,R,3,5,-9.999,
+271.378541,load,seg_settle,R,3,5,-8.000,
+272.378433,load,seg_avg,R,3,5,-8.000,
+274.378523,load,seg_ramp,R,3,6,-7.999,
+274.878441,load,seg_settle,R,3,6,-6.000,
+275.878427,load,seg_avg,R,3,6,-6.000,
+277.878448,load,seg_ramp,R,3,7,-6.000,
+278.378475,load,seg_settle,R,3,7,-4.000,
+279.378470,load,seg_avg,R,3,7,-4.000,
+281.378457,load,seg_ramp,R,3,8,-3.999,
+281.878417,load,seg_settle,R,3,8,-2.000,
+282.878422,load,seg_avg,R,3,8,-2.000,
+284.878468,load,seg_handback,R,0,-1,-2.000,
+285.386320,load,rot_imu_rate,R,0,-1,0.000,11374 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+285.386367,load,phase_end,R,0,-1,-2.000,done
+285.386800,baseline_post,phase_start,R,0,-1,0.000,prompt
+285.386992,baseline_post,seg_baseline,R,0,-1,0.000,
+285.387087,baseline_post,abort,R,0,-1,0.000,roll housing rotated 5.21404 deg relative to the pelvis (heading removed) > 5 (clamp or jig slipping?)
+285.387122,baseline_post,rot_imu_rate,R,0,-1,0.000,2 samples, median interval 18.5 ms, max 18.5 ms (IMU timeout 50 ms)
+285.887295,baseline_post,phase_end,R,0,-1,0.000,abort
+285.887727,end_hold,phase_start,R,0,-1,0.000,prompt
+285.887894,end_hold,seg_hold,R,0,-1,0.000,
+315.719872,end_hold,operator_continue,R,0,-1,0.000,
+315.721722,end_hold,rot_imu_rate,R,0,-1,0.000,2950 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+315.721742,end_hold,phase_end,R,0,-1,0.000,done
+315.721850,end,hip_temperature_end,R,0,-1,0.000,32.000000
