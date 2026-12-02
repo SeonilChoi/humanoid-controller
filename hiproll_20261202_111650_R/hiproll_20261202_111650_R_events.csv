@@ -1,0 +1,41 @@
+t,phase,event,leg,rep,step,target_tau,note
+2.201663,setup,hip_temperature_start,R,0,-1,0.000,25.000000
+2.201842,setup,procedure_lifted,R,0,-1,0.000,clamp on from the start; load direction -1; preload 0.500000
+2.202157,start_hold,phase_start,R,0,-1,0.000,prompt
+2.202413,start_hold,seg_hold,R,0,-1,0.000,
+2.702320,start_hold,pelvis_reference,R,0,-1,0.000,250 samples
+5.216306,start_hold,operator_continue,R,0,-1,0.000,
+5.216521,start_hold,rot_imu_rate,R,0,-1,0.000,298 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+5.216541,start_hold,phase_end,R,0,-1,0.000,done
+5.216951,move_to_pose,phase_start,R,0,-1,0.000,prompt
+5.217114,move_to_pose,seg_move,R,0,-1,0.000,
+22.082114,move_to_pose,rot_imu_rate,R,0,-1,0.000,1670 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+22.082161,move_to_pose,phase_end,R,0,-1,0.000,done
+22.082574,pose_hold,phase_start,R,0,-1,0.000,prompt
+22.082749,pose_hold,seg_hold,R,0,-1,0.000,
+23.690713,pose_hold,operator_continue,R,0,-1,0.000,
+23.690856,pose_hold,rot_imu_rate,R,0,-1,0.000,159 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+23.690875,pose_hold,phase_end,R,0,-1,0.000,done
+23.691256,axiscal_pre,phase_start,R,0,-1,0.000,prompt
+23.691442,axiscal_pre,seg_still,R,0,-1,0.000,
+24.191416,axiscal_pre,pelvis_reference,R,0,-1,0.000,250 samples
+33.691543,axiscal_pre,seg_sine,R,0,-1,0.000,
+48.691486,axiscal_pre,seg_still,R,0,-1,0.000,
+58.693641,axiscal_pre,rot_imu_rate,R,0,-1,0.000,3460 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+58.693717,axiscal_pre,phase_end,R,0,-1,0.000,done
+58.694152,baseline_pre,phase_start,R,0,-1,0.000,prompt
+58.694333,baseline_pre,seg_baseline,R,0,-1,0.000,
+59.194313,baseline_pre,link_reference,R,0,-1,0.000,250 samples
+70.540504,baseline_pre,abort,R,0,-1,0.000,roll housing rotated 2.0014 deg relative to the pelvis > 2 (clamp or jig slipping?)
+70.541226,baseline_pre,rot_imu_rate,R,0,-1,0.000,1173 samples, median interval 10.0 ms, max 20.9 ms (IMU timeout 50 ms)
+71.041420,baseline_pre,phase_end,R,0,-1,0.000,abort
+71.041871,end_hold,phase_start,R,0,-1,0.000,prompt
+71.042088,end_hold,seg_hold,R,0,-1,0.000,
+78.208070,end_hold,operator_continue,R,0,-1,0.000,
+78.208549,end_hold,rot_imu_rate,R,0,-1,0.000,709 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+78.208568,end_hold,phase_end,R,0,-1,0.000,done
+78.208992,move_to_start,phase_start,R,0,-1,0.000,prompt
+78.209181,move_to_start,seg_move,R,0,-1,0.000,
+94.882144,move_to_start,rot_imu_rate,R,0,-1,0.000,1650 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+94.882198,move_to_start,phase_end,R,0,-1,0.000,done
+94.882320,end,hip_temperature_end,R,0,-1,0.000,25.000000

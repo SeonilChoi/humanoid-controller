@@ -1,0 +1,137 @@
+# Hip roll static compliance test (examples/src/hardware/motor/example_hiproll_static.cpp), jig ARTI-H2/etc/hiproll_test.
+#
+#   cd ~/humanoid_controller_olaf/build
+#   ./example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L
+#   ./example_hiproll_static ... --leg L --dry-run [--fast] [--fault link@120]     (no hardware opened, simulated rig)
+#
+# Units: joint side, URDF joint convention (motor.yaml axis / homing), rad, N*m, s. Isaac joint order:
+#   0 left_hip_yaw, 1 right_hip_yaw, 2 left_hip_roll, 3 right_hip_roll, 4 left_hip_pitch, 5 right_hip_pitch,
+#   6 left_knee, 7 right_knee, 8 left_ankle_pitch, 9 right_ankle_pitch, 10 left_ankle_roll, 11 right_ankle_roll
+# Every joint except the tested hip roll holds hold_pose with the walking gains of motor.yaml (kp / kd, driver units;
+# hip roll 2.0 / 0.025 rotor side = 80.1 N*m/rad / 1.0 N*m*s/rad joint side).
+
+# Procedure.
+# lifted (default, 12-02 jig with foot plate): the robot sits on the jig at the joint zero (20 / -40 / 20 deg seen from
+#   the floor = motor angle 0) with the hip roll clamp already attached. The clamp is a ONE-SIDED stop: it only keeps the
+#   leg from swinging outward. Enter -> both legs rise slowly to the test pose (45 / -90 / 45 deg seen from the floor);
+#   Enter -> measurement (one-sided axis calibration, baseline, torque steps pressing the leg into the stop, baseline,
+#   axis calibration); Enter -> both legs come down slowly; logs saved. After an abort / q / one Ctrl+C the program
+#   holds the legs and lowers them on Enter (q = damp at once, the legs drop).
+# guide: the original guide sequence (free leg, axis calibration, clamp attached and removed mid-test, +- torque).
+procedure: lifted
+
+lifted:
+  # joint offsets from the start (zero) pose, isaac order. The legs raise by hip_pitch +25, knee -50, ankle_pitch -25 deg
+  # (the old -45 / 90 / -45 zero; motor.yaml header: q_new = q_old + (+25, -50, -25) deg). Same signs as the walking
+  # default_pose (0.336, -0.671, -0.336).
+  test_pose: [0.0, 0.0, 0.0, 0.0, 0.43633, 0.43633, -0.87266, -0.87266, -0.43633, -0.43633, 0.0, 0.0]
+  # sign of the hip roll angle that pushes the leg OUTWARD (into the stop). URDF: left axis -x, right +x in the pelvis
+  # frame, so outward is q < 0 on both legs. If wrong, the leg swings away at the preload in the check run and the
+  # roll-housing rotation abort (2 deg) stops it: flip the sign then.
+  load_direction: {L: -1, R: -1}
+  preload: 0.5                # N*m into the stop between steps / repetitions (the leg must not leave the stop)
+  steps: [0.5, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0.5]   # N*m magnitudes, applied as load_direction x steps
+
+# Zero.
+# current (lifted): the pose at start-up becomes 0 = the joint zero the robot sits in; motor.yaml min / max apply.
+# none: no homing, no zero. The drivers then command and report raw encoder angles (same axis /
+#   sign as after homing, unknown offset). The test only uses changes (dq_e, dq_l), so the offset does not matter.
+#   Every joint holds the pose it is in when the program starts (hold_pose must be 'current'); the range check and the
+#   command clamp become start +- relative_range instead of the motor.yaml min / max (which assume a homed zero).
+#   Before starting: power the motors, put the tested leg by hand where the clamp plate holes meet the rail (roll and
+#   yaw about 0), leave it unclamped (axis calibration first).
+# homing: as robot::ArtiH1 / example_sysid; every joint is driven to its stopper, so only off the jig.
+# current: the pose at start-up becomes 0 (only if the legs were put exactly in the URDF zero pose by hand).
+zero_mode: current
+
+# control / log period (the Unitree bus itself updates every 8 ms)
+loop_period_us: 2000
+
+# pose held during the whole test: 'current' (the pose at start, after homing if homing), or 12 values in the homed
+# joint frame (zero_mode homing / current only; e.g. all 0 = URDF zero)
+hold_pose: current
+# zero_mode none: allowed |q - q_start| per joint (rad). Hip roll: 0.15 sine + up to ~0.13 deflection at 10 N*m
+# (+ method B q_des up to ~0.26 beyond q_e) -> 0.45; every other joint only holds -> 0.3.
+relative_range: [0.3, 0.3, 0.45, 0.45, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
+move_speed: 0.1               # rad/s, peak joint speed of the slow minimum-jerk moves (test pose and back; knee 0.87 rad -> 16 s)
+
+urdf_file: ../config/robot/ARTI-H1/robot.urdf   # copied into the run directory; the analysis takes the hip roll axis from it
+
+imu:
+  sensor_config: ../config/robot/ARTI-H1/sensor_exp.yaml   # Xsens (index 0) + iAHRS0 (1) + iAHRS1 (2); all must be plugged in
+  ref_index: 0                # pelvis Xsens MTi-3
+  ref_mount_xyzw: [0.0, 0.0, 0.0, 1.0]   # Xsens frame in the pelvis frame (robot_olaf.yaml imu_body orientation, x y z w)
+  rot_index: {L: 1, R: 2}     # rotation IMU on the tested roll housing back cover: SET THIS to the port actually used
+  rot_model: "iAHRS (CP2102 USB serial, imu::Iahrs driver)"   # model name for the README; check the label on the unit
+  # record only (meta.json, analysis README). Not needed for the result: the link angle uses the rotation change
+  # relative to the pelvis IMU, in which the mount cancels, and the axis is found by the axis calibration.
+  rot_mount: "x axis up, z axis pointing away from the hip roll motor (roll housing back cover)"
+
+# Method A: hip roll kp = 0, kd below, tau_ff in steps. The Unitree command packet carries tau_ff
+# (unitree_driver.hpp encode, bytes 3-4) and the drivers in this repo never used it before this test, so whether the
+# motor firmware applies it as expected is checked by load_check (printed tau vs tau_ff, and the analysis' ratio); an
+# 'ignored' verdict stops the test.
+# 12-02 robot (hiproll_20261202_105935_R): tau_ff was NOT applied (reported tau / tau_ff 0.002, q_e still), so B is used.
+# Method B: position command, q_des moved slowly until the reported torque reaches the target.
+method: B
+method_a:
+  kd: 0.5                     # N*m*s/rad joint side (= 0.0125 rotor side)
+  handover_time: 1.0          # s, kp walking -> 0 at the start of the load, 0 -> walking at the end
+method_b:
+  torque_gain: 0.05           # rad/s per N*m of torque error (integrator on the filtered reported torque)
+  max_rate: 0.1               # rad/s, q_des slew limit
+  torque_filter: 0.05         # s, first-order filter of the reported torque for the loop
+  max_offset: 0.4             # rad, |q_des - hold| limit
+  freeze_during_average: true # q_des constant during the averaging window
+
+sequence:
+  steps: [0, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0, -2, -4, -6, -8, -10, -8, -6, -4, -2, 0]   # N*m, guide 3.3 (procedure guide; lifted uses lifted.steps)
+  ramp_time: 0.5
+  settle_time: 1.0            # first second of the 3 s hold (not averaged)
+  average_time: 2.0           # last two seconds (averaged)
+  repeats: 3
+  rest_time: 10.0             # s at 0 N*m between repetitions
+  first_check: true           # one run clipped to +-first_check_max first, then a prompt before the full sequence
+  first_check_max: 4.0
+
+axis_cal:                     # guide 3.1: hip roll q_des = q0 + amplitude sin(2 pi f t), still before and after
+  still_time: 10.0
+  amplitude: 0.15
+  frequency: 0.2
+  cycles: 3
+  one_sided_amplitude: 0.1    # rad, lifted: hip roll q0 -> q0 - load_direction x this -> q0 (1 - cos), away from the stop
+
+baseline_time: 30.0           # s, clamped and unloaded, before and after the load
+reference_capture_time: 0.5   # s at the start of axiscal_pre (pelvis tilt) / baseline_pre (link rotation) used as reference
+
+abort:                        # guide section 4; any trip ramps the hip roll torque to 0, then every joint is damped
+  # N*m, |reported torque| of the tested hip roll. Only 1 N*m above the largest step: the reported torque is a current
+  # estimate (up to 17 % off the command in the walking analysis). After load_check the program prints
+  # reported / tau_ff; above 1.05, stop (q) and raise this to 12 or lower the largest step to 9 N*m.
+  torque: 11.0
+  velocity: 0.5               # rad/s, tested hip roll
+  link_rotation_deg: 2.0      # roll housing vs pelvis since the clamped baseline (both IMUs; clamped phases only)
+  pelvis_tilt_deg: 1.0        # pelvis IMU roll / pitch change since axiscal_pre
+  temperature: 60.0           # C, tested hip roll motor
+  other_torque_fraction: 0.8  # of rated_torque, every other joint
+  # N*m per joint: the URDF 'effort' limits (23.7 hip / knee = the GO-M8010-6 maximum torque; 24.0 ankle). 80 % = 19 N*m,
+  # ample margin for holding the hanging legs. The hip / knee motor model is inferred, not recorded
+  # (paper_data/controller_info.md); replace with datasheet values if they differ.
+  rated_torque: [23.7, 23.7, 23.7, 23.7, 23.7, 23.7, 23.7, 23.7, 24.0, 24.0, 24.0, 24.0]
+  comm_timeout: 0.05          # s without a new IMU sample (iAHRS ~10 ms apart; each phase prints the measured interval)
+  # A motor whose (q, dq, tau) stays bit-identical for motor_stale_time counts as lost. Not 50 ms: a still, clamped motor
+  # (the coarse CubeMars ankle readings in particular) can repeat the same values that long. A real link loss is also
+  # caught by MotorManager::comm_fault. If it still false-trips, set motor_stale_check: false.
+  motor_stale_check: true
+  motor_stale_time: 0.5
+  tracking_error: 0.3         # rad, position-held joints
+  ramp_down_time: 0.5         # s
+  damping_kd: 1.0             # N*m*s/rad joint side, every joint at the end / after an abort
+
+# --dry-run plant (simulated rig; its output is never a measurement)
+dry_run:
+  compliance: 0.013           # rad/(N*m)
+  backlash: 0.002             # rad
+  jig_compliance: 0.0003      # rad/(N*m)
+  rot_imu_rate: 100.0         # Hz
+  rot_imu_delay: 0.012        # s
