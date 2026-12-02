@@ -151,7 +151,12 @@ over 0.5 s, every joint is damped, and the program ends. A second Ctrl+C skips t
 
 `rated_torque` holds the URDF effort limits: 23.7 N·m is the GO-M8010-6 maximum torque, so 80 % = 19 N·m, ample for
 holding the hanging legs (the hip motor model is inferred, not recorded; replace if the datasheet differs). The
-link-rotation check uses the total relative rotation angle (axis-free), so it does not depend on the axis calibration.
+link-rotation check uses the relative rotation (axis-free, so it does not depend on the axis calibration) **minus its
+component about the vertical**: each AHRS has its own heading reference, and on 12-02 (`hiproll_20261202_111650_R`) the
+pelvis Xsens heading ran at −0.17 deg/s on the bolted pelvis, so the total angle hit 2° after 12 s of an unloaded
+baseline while the heading-free part stayed below 0.06°. The hip roll axis is horizontal, so a real housing rotation is
+still seen in full; a yaw slip is not. `link_rot_deg` in the motors CSV is this heading-free angle (runs before 12-02
+evening logged the total angle).
 If the motor check still false-trips on a perfectly still motor, set `motor_stale_check: false`; `comm_fault` still guards
 the link.
 
