@@ -67,11 +67,13 @@ imu:
   # relative to the pelvis IMU, in which the mount cancels, and the axis is found by the axis calibration.
   rot_mount: "x axis up, z axis pointing away from the hip roll motor (roll housing back cover)"
 
-# Method A (recommended): hip roll kp = 0, kd below, tau_ff in steps. The Unitree command packet carries tau_ff
+# Method A: hip roll kp = 0, kd below, tau_ff in steps. The Unitree command packet carries tau_ff
 # (unitree_driver.hpp encode, bytes 3-4) and the drivers in this repo never used it before this test, so whether the
-# motor firmware applies it as expected is checked by load_check (printed tau vs tau_ff, and the analysis' ratio).
+# motor firmware applies it as expected is checked by load_check (printed tau vs tau_ff, and the analysis' ratio); an
+# 'ignored' verdict stops the test.
+# 12-02 robot (hiproll_20261202_105935_R): tau_ff was NOT applied (reported tau / tau_ff 0.002, q_e still), so B is used.
 # Method B: position command, q_des moved slowly until the reported torque reaches the target.
-method: A
+method: B
 method_a:
   kd: 0.5                     # N*m*s/rad joint side (= 0.0125 rotor side)
   handover_time: 1.0          # s, kp walking -> 0 at the start of the load, 0 -> walking at the end

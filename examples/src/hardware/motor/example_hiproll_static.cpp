@@ -545,6 +545,7 @@ public:
     double now() const { return fast_ ? sim_t_ : std::chrono::duration<double>(SteadyClock::now() - t0_).count(); }
     int overruns() const { return overruns_; }
     const std::string& abort_reason() const { return abort_reason_; }
+    void set_abort_reason(const std::string& why) { abort_reason_ = why; }
     const std::vector<std::string>& phase_log() const { return phase_log_; }
     LineReader& input() { return input_; }
 
@@ -729,8 +730,10 @@ public:
 
     // Verdict on the +-first_check_max check run (printed before the operator confirms the full sequence).
     // Method A: does the motor apply tau_ff (reported tau follows tau_ff, q_e moves with it) and how far does the reported
-    // torque overshoot tau_ff (the abort limit must clear max_step x that ratio).
-    std::string check_run_report(const std::string& method, double max_step, double abort_torque) const {
+    // torque overshoot tau_ff (the abort limit must clear max_step x that ratio). *ignored = method A and tau_ff not applied
+    // (the caller stops the test then: the full sequence would only log noise, as in the 12-02 R run).
+    std::string check_run_report(const std::string& method, double max_step, double abort_torque, bool* ignored = nullptr) const {
+        if (ignored) *ignored = false;
         // reference holds: the smallest |target| (0 N*m, or the preload against a one-sided stop)
         double t_min = 1e9;
         for (const auto& h : holds_) {
@@ -770,7 +773,8 @@ public:
         o << "[hiproll] check run: reported tau / " << (method == "A" ? "tau_ff" : "target") << " mean " << ratio_mean << " (min "
           << rmin << ", max " << rmax << "), dq_e / d" << (method == "A" ? "tau_ff " : "target ") << 1e3 * slope << " mrad/(N*m).";
         if (method == "A" && (ratio_mean < 0.3 || std::abs(slope) < 1e-3)) {
-            o << "\n[hiproll] !!! tau_ff looks IGNORED (reported torque ~0 or q_e not moving): press q, set 'method: B' and run again.";
+            if (ignored) *ignored = true;
+            o << "\n[hiproll] !!! tau_ff looks IGNORED (reported torque ~0 or q_e not moving): STOPPING. Set 'method: B' and run again.";
         } else if (method == "A" && ratio_mean < 0.9) {
             o << "\n[hiproll] !!! reported torque is well below tau_ff: check before continuing (q to stop).";
         }
@@ -1380,9 +1384,22 @@ int main(int argc, char* argv[]) {
             o.print_holds = true;
             e = test.run_phase("load_check", o, load_profile(seq, true, false, true, &b_check));
             if (e == End::Done) {
+                bool ignored = false;
+                std::cout << test.check_run_report(cfg.method, Sequence(cfg.seq, 1).max_abs_target(), cfg.abort.torque, &ignored) << std::endl;
+                test.event("load_check", "check_run_report", 0, -1, 0.0, ignored ? "printed; tau_ff ignored" : "printed");
+                if (ignored) {
+                    // no load_confirm prompt: end as an abort. end_hold then position-holds every joint at its measured
+                    // angle with the walking gains (the hip roll kp closes around where it is, so nothing jumps) and lowers
+                    // the legs on Enter.
+                    const std::string why = "check run: tau_ff ignored by the motor (reported torque ~0 or q_e not moving); use method B";
+                    std::cerr << "\n[hiproll] ABORT (load_check): " << why << std::endl;
+                    test.event("load_check", "abort", 0, -1, 0.0, why);
+                    test.set_abort_reason(why);
+                    e = End::Abort;
+                }
+            }
+            if (e == End::Done) {
                 PhaseOpts w;
-                std::cout << test.check_run_report(cfg.method, Sequence(cfg.seq, 1).max_abs_target(), cfg.abort.torque) << std::endl;
-                test.event("load_check", "check_run_report", 0, -1, 0.0, "printed");
                 w.prompt = "Check run done. Clamp, jig and IMU holder OK, the holds above and the check-run verdict OK? Enter = full sequence.";
                 w.link_check = true;
                 // keep the hip roll as it is now (method A: kp 0, tau 0; method B: last q_des)

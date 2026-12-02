@@ -116,22 +116,23 @@ over 0.5 s, every joint is damped, and the program ends. A second Ctrl+C skips t
 
 ### Methods
 
-- **A (default, `method: A`):** the hip roll gets kp = 0, kd = 0.5 N·m·s/rad (joint side), and τ_ff steps. Over 1 s, kp is
+- **A (`method: A`):** the hip roll gets kp = 0, kd = 0.5 N·m·s/rad (joint side), and τ_ff steps. Over 1 s, kp is
   handed from the walking value down to 0 at the start, and back up at the end (around the measured angle, so the torque
   does not jump). The Unitree command packet carries τ_ff (`unitree_driver.hpp` encode, bytes 3-4, joint torque / gear
-  ratio). No program in this repo had used τ_ff before this one, so **whether the motor firmware applies it is not verified
-  yet.** `load_check` prints τ_ff and the reported τ for each hold, and the analysis reports their ratio. If they disagree,
-  stop and use B.
+  ratio). **On the robot (12-02, `hiproll_20261202_105935_R`) the motor did not apply it:** reported τ / τ_ff 0.002 at
+  every step up to 10 N·m and q_e still, while the reported torque was normal in position mode. Why (firmware, mode) is not
+  known yet. `load_check` prints τ_ff and the reported τ for each hold, and an "ignored" verdict now stops the test.
+  The analysis reports their ratio.
 - **Check-run verdict.** After `load_check` the program prints the reported τ / τ_ff ratio, dq_e/dτ and the reported
   torque projected to the largest step, with a recommendation:
 
   | Seen in `load_check` | Meaning | Do |
   |---|---|---|
   | reported τ follows τ_ff, q_e moves with the torque | τ_ff applied | Enter, continue |
-  | reported τ ≈ 0, q_e does not move | τ_ff ignored by the firmware | `q`, set `method: B`, run again |
+  | reported τ ≈ 0, q_e does not move | τ_ff ignored by the firmware | the program stops by itself (abort, legs held, Enter lowers them); set `method: B`, run again |
   | reported τ / τ_ff > 1.05 | the 10 N·m step would read > 10.5 N·m, too close to the 11 N·m abort (in the dry run a 10 % overread aborted at that step) | `q`, raise `abort.torque` to 12 or lower the largest step to 9 N·m |
 
-- **B (`method: B`):** position command with kp at its walking value (80.1 N·m/rad). q_des = hold + τ*/kp + an integrator
+- **B (default since 12-02, `method: B`):** position command with kp at its walking value (80.1 N·m/rad). q_des = hold + τ*/kp + an integrator
   on the filtered reported torque (0.05 rad/s per N·m, at most 0.1 rad/s). q_des is frozen during each averaging window.
 
 ### Abort conditions (guide section 4)
