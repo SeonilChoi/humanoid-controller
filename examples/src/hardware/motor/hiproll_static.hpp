@@ -91,8 +91,15 @@ struct SequenceCfg {
     double settle{1.0};          // s, first part of the hold (not averaged)
     double average{2.0};         // s, last part of the hold (averaged)
     int repeats{3};
-    double rest{10.0};           // s at 0 between repetitions
+    double rest{10.0};           // s at rest_level between repetitions
+    double rest_level{0.0};      // N*m between repetitions and before the first step (one-sided stop: the preload)
 };
+
+// Minimum-jerk blend 0 -> 1 (zero velocity and acceleration at both ends); peak rate 1.875 / T.
+inline double min_jerk(double a) {
+    a = std::clamp(a, 0.0, 1.0);
+    return a * a * a * (10.0 - 15.0 * a + 6.0 * a * a);
+}
 
 struct SequencePoint {
     int rep{0};          // 1-based repetition (0 = rest)
@@ -141,8 +148,8 @@ public:
                 const double tr = t - t0;
                 const int k = std::min(static_cast<int>(tr / step_time_), static_cast<int>(cfg_.steps.size()) - 1);
                 const double ts = tr - k * step_time_;
-                // the first step of a repetition ramps from 0 (the rest level / start)
-                const double from = k == 0 ? 0.0 : cfg_.steps[k - 1];
+                // the first step of a repetition ramps from the rest level
+                const double from = k == 0 ? cfg_.rest_level : cfg_.steps[k - 1];
                 const double to = cfg_.steps[k];
                 p.rep = first_rep_ + r;
                 p.step = k;
@@ -159,8 +166,8 @@ public:
             if (r < cfg_.repeats - 1 && t < t0 + block) {
                 p.rep = first_rep_ + r;
                 p.step = -1;
-                p.target = 0.0;
-                p.step_target = 0.0;
+                p.target = cfg_.rest_level;
+                p.step_target = cfg_.rest_level;
                 p.seg = "rest";
                 return p;
             }
@@ -305,6 +312,10 @@ struct DryCfg {
     // torque, velocity, link, pelvis, temp, other_torque, comm_motor, comm_imu (abort checks);
     // tauff_ignored (the motor drops tau_ff), torque_overread (reported torque 10 % above the applied one): check-run verdict
     std::string fault;
+    bool raw_start{false};           // zero_mode none: motors start at arbitrary raw angles (no homing)
+    // clamp: 0 = holds the roll housing both ways; +1 / -1 = one-sided stop that only blocks motion of the hip roll
+    // angle in that direction (procedure 'lifted': the jig only stops the leg from swinging outward)
+    int stop_dir{0};
     double fault_time{-1.0};         // s (program clock)
 };
 
@@ -314,7 +325,12 @@ public:
     : cfg_(cfg), hip_(hip), axis_(axis_pelvis), dt_sub_(dt_sub), rng_(12345) {
         const auto& r = cfg_.rot_imu_mount_rpy_deg;
         mount_ = qmul(qaxis({0, 0, 1}, r[2] * DEG), qmul(qaxis({0, 1, 0}, r[1] * DEG), qaxis({1, 0, 0}, r[0] * DEG)));
-        for (int i = 0; i < N; ++i) state_[i].temperature = 32.0;
+        for (int i = 0; i < N; ++i) {
+            state_[i].temperature = 32.0;
+            if (cfg_.raw_start) pos_[i] = 2.0 * std::sin(1.7 * (i + 1));  // arbitrary raw encoder angles
+            state_[i].position = pos_[i];
+        }
+        hip_off_ = pos_[hip_];
     }
 
     void set_clamped(bool clamped) {
@@ -341,20 +357,26 @@ public:
                     continue;
                 }
                 // tested hip roll: rotor (encoder) -- spring c with backlash -- roll housing (link)
-                double defl = pos_[i] - link_;
+                double defl = pos_[i] - hip_off_ - link_;
                 const double bl = cfg_.backlash / 2;
                 defl = defl > bl ? defl - bl : (defl < -bl ? defl + bl : 0.0);
                 const double tau_s = defl / cfg_.compliance + 0.5 * (vel_[i] - link_vel_);  // structural damping
                 const double acc = (tau_m - tau_s - cfg_.friction * vel_[i]) / cfg_.rotor_inertia;
                 vel_[i] += acc * h;
                 pos_[i] += vel_[i] * h;
-                if (clamped_) {
+                const double sd = cfg_.stop_dir;
+                const bool pressed = clamped_ && (sd == 0.0 || (sd * (link_ - link_clamp_) >= -1e-9 && sd * tau_s >= 0.0));
+                if (pressed) {
                     link_ = link_clamp_ + cfg_.jig_compliance * tau_s;
                     link_vel_ = 0.0;
                 } else {
                     const double la = (tau_s - cfg_.leg_gravity * link_ - 0.5 * link_vel_) / cfg_.leg_inertia;
                     link_vel_ += la * h;
                     link_ += link_vel_ * h;
+                    if (clamped_ && sd * (link_ - link_clamp_) > 0.0) {  // reached the one-sided stop
+                        link_ = link_clamp_;
+                        link_vel_ = 0.0;
+                    }
                 }
                 tau_out_[i] = tau_m;
             }
@@ -415,6 +437,7 @@ private:
     std::array<double, N> pos_{}, vel_{}, tau_out_{};
     std::array<MotorState, N> state_{};
     double link_{0.0}, link_vel_{0.0}, link_clamp_{0.0};
+    double hip_off_{0.0};
     bool clamped_{false};
     double link_slip_{0.0};
     double pelvis_tilt_{0.0};

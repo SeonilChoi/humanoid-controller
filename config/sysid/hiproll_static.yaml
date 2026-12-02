@@ -10,16 +10,50 @@
 # Every joint except the tested hip roll holds hold_pose with the walking gains of motor.yaml (kp / kd, driver units;
 # hip roll 2.0 / 0.025 rotor side = 80.1 N*m/rad / 1.0 N*m*s/rad joint side).
 
-# homing: as robot::ArtiH1 / example_sysid (legs must be free: before the clamp plate is attached).
+# Procedure.
+# lifted (default, 12-02 jig with foot plate): the robot sits on the jig at the joint zero (20 / -40 / 20 deg seen from
+#   the floor = motor angle 0) with the hip roll clamp already attached. The clamp is a ONE-SIDED stop: it only keeps the
+#   leg from swinging outward. Enter -> both legs rise slowly to the test pose (45 / -90 / 45 deg seen from the floor);
+#   Enter -> measurement (one-sided axis calibration, baseline, torque steps pressing the leg into the stop, baseline,
+#   axis calibration); Enter -> both legs come down slowly; logs saved. After an abort / q / one Ctrl+C the program
+#   holds the legs and lowers them on Enter (q = damp at once, the legs drop).
+# guide: the original guide sequence (free leg, axis calibration, clamp attached and removed mid-test, +- torque).
+procedure: lifted
+
+lifted:
+  # joint offsets from the start (zero) pose, isaac order. The legs raise by hip_pitch +25, knee -50, ankle_pitch -25 deg
+  # (the old -45 / 90 / -45 zero; motor.yaml header: q_new = q_old + (+25, -50, -25) deg). Same signs as the walking
+  # default_pose (0.336, -0.671, -0.336).
+  test_pose: [0.0, 0.0, 0.0, 0.0, 0.43633, 0.43633, -0.87266, -0.87266, -0.43633, -0.43633, 0.0, 0.0]
+  # sign of the hip roll angle that pushes the leg OUTWARD (into the stop). URDF: left axis -x, right +x in the pelvis
+  # frame, so outward is q < 0 on both legs. If wrong, the leg swings away at the preload in the check run and the
+  # roll-housing rotation abort (2 deg) stops it: flip the sign then.
+  load_direction: {L: -1, R: -1}
+  preload: 0.5                # N*m into the stop between steps / repetitions (the leg must not leave the stop)
+  steps: [0.5, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0.5]   # N*m magnitudes, applied as load_direction x steps
+
+# Zero.
+# current (lifted): the pose at start-up becomes 0 = the joint zero the robot sits in; motor.yaml min / max apply.
+# none: no homing, no zero. The drivers then command and report raw encoder angles (same axis /
+#   sign as after homing, unknown offset). The test only uses changes (dq_e, dq_l), so the offset does not matter.
+#   Every joint holds the pose it is in when the program starts (hold_pose must be 'current'); the range check and the
+#   command clamp become start +- relative_range instead of the motor.yaml min / max (which assume a homed zero).
+#   Before starting: power the motors, put the tested leg by hand where the clamp plate holes meet the rail (roll and
+#   yaw about 0), leave it unclamped (axis calibration first).
+# homing: as robot::ArtiH1 / example_sysid; every joint is driven to its stopper, so only off the jig.
 # current: the pose at start-up becomes 0 (only if the legs were put exactly in the URDF zero pose by hand).
-zero_mode: homing
+zero_mode: current
 
 # control / log period (the Unitree bus itself updates every 8 ms)
 loop_period_us: 2000
 
-# pose held during the whole test: 12 values, or 'current' (the pose right after homing, = URDF zero)
-hold_pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-move_speed: 0.2               # rad/s, move from the start pose to hold_pose
+# pose held during the whole test: 'current' (the pose at start, after homing if homing), or 12 values in the homed
+# joint frame (zero_mode homing / current only; e.g. all 0 = URDF zero)
+hold_pose: current
+# zero_mode none: allowed |q - q_start| per joint (rad). Hip roll: 0.15 sine + up to ~0.13 deflection at 10 N*m
+# (+ method B q_des up to ~0.26 beyond q_e) -> 0.45; every other joint only holds -> 0.3.
+relative_range: [0.3, 0.3, 0.45, 0.45, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
+move_speed: 0.1               # rad/s, peak joint speed of the slow minimum-jerk moves (test pose and back; knee 0.87 rad -> 16 s)
 
 urdf_file: ../config/robot/ARTI-H1/robot.urdf   # copied into the run directory; the analysis takes the hip roll axis from it
 
@@ -46,7 +80,7 @@ method_b:
   freeze_during_average: true # q_des constant during the averaging window
 
 sequence:
-  steps: [0, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0, -2, -4, -6, -8, -10, -8, -6, -4, -2, 0]   # N*m, guide 3.3
+  steps: [0, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0, -2, -4, -6, -8, -10, -8, -6, -4, -2, 0]   # N*m, guide 3.3 (procedure guide; lifted uses lifted.steps)
   ramp_time: 0.5
   settle_time: 1.0            # first second of the 3 s hold (not averaged)
   average_time: 2.0           # last two seconds (averaged)
@@ -60,6 +94,7 @@ axis_cal:                     # guide 3.1: hip roll q_des = q0 + amplitude sin(2
   amplitude: 0.15
   frequency: 0.2
   cycles: 3
+  one_sided_amplitude: 0.1    # rad, lifted: hip roll q0 -> q0 - load_direction x this -> q0 (1 - cos), away from the stop
 
 baseline_time: 30.0           # s, clamped and unloaded, before and after the load
 reference_capture_time: 0.5   # s at the start of axiscal_pre (pelvis tilt) / baseline_pre (link rotation) used as reference
