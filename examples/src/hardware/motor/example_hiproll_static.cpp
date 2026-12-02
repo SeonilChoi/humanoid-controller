@@ -121,6 +121,7 @@ struct Config {
     std::string zero_mode{"homing"};
     std::string procedure{"guide"};  // guide (free leg, two-way clamp attached mid-test) / lifted (one-sided stop, legs raised)
     std::array<double, N> test_pose{};  // lifted: joint offsets from the start pose (zero pose) to the test pose
+    bool raise_legs{true};              // lifted: false = measure in the start pose (no move to test_pose and back)
     int load_dir{-1};          // lifted: sign of the hip roll angle that presses the leg into the jig stop
     double preload{0.5};       // lifted: N*m into the stop whenever the hip roll is torque-controlled and unloaded
     double seat_link_deg{5.0}; // lifted: link rotation limit until the leg is seated on the stop (see PhaseOpts::seat_link_ref)
@@ -210,6 +211,7 @@ Config load_config(const std::string& file, char leg) {
         // the jig stops the leg only in one direction: every load pushes into the stop, never below the preload
         const YAML::Node l = r["lifted"];
         c.test_pose = read12(l, "test_pose");
+        c.raise_legs = l["raise_legs"].as<bool>(true);
         c.load_dir = l["load_direction"][std::string(1, leg)].as<int>();
         if (c.load_dir != 1 && c.load_dir != -1) throw std::runtime_error("lifted.load_direction must be +1 or -1");
         c.preload = l["preload"].as<double>(0.5);
@@ -1093,12 +1095,18 @@ int main(int argc, char* argv[]) {
     std::cout << "[hiproll] hip roll walking gains: kp " << info[hip].kp_driver * info[hip].to_joint() << " N*m/rad, kd "
               << info[hip].kd_driver * info[hip].to_joint() << " N*m*s/rad (joint side); method A kd " << cfg.kd_a << std::endl;
     if (!dry && cfg.procedure == "lifted") {
-        std::cout << "[hiproll] Check before starting (procedure lifted):\n"
-                  << "  - pelvis plate pressed onto the rail, base rails clamped to the table\n"
-                  << "  - robot at the zero pose (20 / -40 / 20 deg seen from the floor, motor angle 0); no homing is done\n"
-                  << "  - hip roll clamp attached; it stops the leg only from swinging outward. The load presses the leg into it\n"
-                  << "    (lifted.load_direction " << cfg.load_dir << " for leg " << leg << ", preload " << cfg.preload << " N*m)\n"
-                  << "  - room for both legs to rise to 45 / -90 / 45 deg (feet clear of the foot plate and the jig)\n"
+        std::cout << "[hiproll] Check before starting (procedure lifted" << (cfg.raise_legs ? "" : ", legs NOT raised") << "):\n"
+                  << "  - pelvis plate pressed onto the rail, base rails clamped to the table\n";
+        if (cfg.raise_legs) {
+            std::cout << "  - robot at the zero pose (20 / -40 / 20 deg seen from the floor, motor angle 0); no homing is done\n";
+        } else {
+            std::cout << "  - legs already in the measurement pose: hip roll on the clamp, hip yaw about 0, BOTH FEET CLEAR of the\n"
+                      << "    foot plate and the jig (the leg must hang only on the hip). This pose becomes the joint zero; no homing\n";
+        }
+        std::cout << "  - hip roll clamp attached; it stops the leg only from swinging outward. The load presses the leg into it\n"
+                  << "    (lifted.load_direction " << cfg.load_dir << " for leg " << leg << ", preload " << cfg.preload << " N*m)\n";
+        if (cfg.raise_legs) std::cout << "  - room for both legs to rise to 45 / -90 / 45 deg (feet clear of the foot plate and the jig)\n";
+        std::cout
                   << "  - rotation IMU holder screwed to the roll housing back cover, cable with slack\n"
                   << "  - one person holds the emergency stop" << std::endl;
         if (!ask_yes("[hiproll] All done?")) return 0;
@@ -1156,7 +1164,7 @@ int main(int argc, char* argv[]) {
           << "  \"hip_index\": " << hip << ",\n"
           << "  \"zero_mode\": " << json_str(cfg.zero_mode) << ",\n"
           << "  \"procedure\": " << json_str(cfg.procedure) << ",\n"
-          << "  \"lifted\": {\"test_pose\": " << json_arr(cfg.test_pose) << ", \"load_direction\": " << cfg.load_dir
+          << "  \"lifted\": {\"raise_legs\": " << (cfg.raise_legs ? "true" : "false") << ", \"test_pose\": " << json_arr(cfg.test_pose) << ", \"load_direction\": " << cfg.load_dir
           << ", \"preload\": " << cfg.preload << ", \"seat_link_rotation_deg\": " << cfg.seat_link_deg << ", \"stop\": \"one-sided (outward only)\"},\n"
           << "  \"method\": " << json_str(cfg.method) << ",\n"
           << "  \"method_a_kd_joint\": " << cfg.kd_a << ",\n"
@@ -1239,7 +1247,7 @@ int main(int argc, char* argv[]) {
         // lifted: the start pose is the joint zero (20 / -40 / 20 deg seen from the floor); the test pose is that plus
         // test_pose (both legs raised). guide: hold_pose.
         std::array<double, N> goal = cfg.hold_current ? start : cfg.hold_pose;
-        if (lifted) {
+        if (lifted && cfg.raise_legs) {
             for (int i = 0; i < N; ++i) goal[i] = (cfg.zero_mode == "homing" ? 0.0 : start[i]) + cfg.test_pose[i];
         }
 
@@ -1287,15 +1295,20 @@ int main(int argc, char* argv[]) {
             test.event("setup", "procedure_lifted", 0, -1, 0.0,
                        "clamp on from the start; load direction " + std::to_string(cfg.load_dir) + "; preload " + std::to_string(cfg.preload));
             PhaseOpts o;
-            o.prompt = "Robot at the zero pose (20 / -40 / 20 deg), clamp attached, every joint holding. Enter = raise BOTH legs "
-                       "slowly to the test pose (45 / -90 / 45 deg seen from the floor).";
+            o.prompt = cfg.raise_legs
+                           ? "Robot at the zero pose (20 / -40 / 20 deg), clamp attached, every joint holding. Enter = raise BOTH legs "
+                             "slowly to the test pose (45 / -90 / 45 deg seen from the floor)."
+                           : "Legs NOT raised (lifted.raise_legs false): measuring in this pose, every joint holding. Check the clamp, "
+                             "the IMU holder and that both feet hang clear. Enter = start the measurement.";
             o.capture_pelvis_ref = true;
+            // legs_raised: the legs are held off the jig, so the end goes through end_hold (and, if raised, back down)
+            if (!cfg.raise_legs) legs_raised = true;
             e = test.run_phase("start_hold", o, hold_profile_q("hold"));
-            if (e == End::Done) {
+            if (e == End::Done && cfg.raise_legs) {
                 legs_raised = true;
                 e = move_phase("move_to_pose", start, goal, false);
             }
-            if (e == End::Done) {
+            if (e == End::Done && cfg.raise_legs) {
                 PhaseOpts w;
                 w.prompt = "Test pose reached; holding. Check the clamp and the IMU holder. Enter = start the measurement.";
                 e = test.run_phase("pose_hold", w, hold_profile_q("hold"));
@@ -1522,12 +1535,17 @@ int main(int argc, char* argv[]) {
             test.hold() = {};
             for (int i = 0; i < N; ++i) test.hold()[i] = test.state()[i].position;
             PhaseOpts w;
-            w.prompt = e == End::Done ? "Measurement done. Enter = lower both legs slowly to the start pose (q = damp now, legs drop)."
-                                      : "Stopped. Holding the legs where they are. Enter = lower both legs slowly to the start pose "
-                                        "(q = damp now, legs drop).";
+            if (cfg.raise_legs) {
+                w.prompt = e == End::Done ? "Measurement done. Enter = lower both legs slowly to the start pose (q = damp now, legs drop)."
+                                          : "Stopped. Holding the legs where they are. Enter = lower both legs slowly to the start pose "
+                                            "(q = damp now, legs drop).";
+            } else {
+                w.prompt = std::string(e == End::Done ? "Measurement done." : "Stopped.") +
+                           " Holding the legs where they are. SUPPORT THE LEGS, then Enter = damp every joint and end.";
+            }
             w.returning = true;
             End r = test.run_phase("end_hold", w, hold_profile_q("hold"));
-            if (r == End::Done) {
+            if (r == End::Done && cfg.raise_legs) {
                 std::array<double, N> now_q{};
                 for (int i = 0; i < N; ++i) now_q[i] = test.state()[i].position;
                 r = move_phase("move_to_start", now_q, start, true);
