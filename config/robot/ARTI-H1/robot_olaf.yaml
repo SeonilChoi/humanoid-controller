@@ -2,7 +2,8 @@ name: robot
 
 motor_manager_config_file: ../config/robot/ARTI-H1/motor.yaml
 sensor_manager_config_file: ../config/robot/ARTI-H1/sensor.yaml
-joy_handler_config_file: ../config/robot/ARTI-H1/joy.yaml
+# Logitech F710 (switch on X, MODE LED off) since 12-02. Fallback: ../config/robot/ARTI-H1/joy.yaml (DualSense).
+joy_handler_config_file: ../config/robot/ARTI-H1/joy_f710.yaml
 urdf_file: ../config/robot/ARTI-H1/robot.urdf
 # Olaf-style walking + standing policies (arXiv 2512.16705; training project https://github.com/SeonilChoi/ARTI-H1-Olaf,
 # tasks Arti-H1-Olaf-Walk-v0 / Arti-H1-Olaf-Stand-v0 on the knee-bent (KB) robot: same patched USD, stance and

@@ -55,6 +55,10 @@ Sticks: WALK left stick = path vx / vy, right stick left / right = turn (vx −0
 wz ±0.4 rad/s, projected onto the reference keys as in training). STAND left stick = trunk pitch / roll, right stick =
 trunk yaw / height (dz −3..+1.5 cm).
 
+Pad (12-02): Logitech F710 (`joy_f710.yaml`, switch on X, **MODE LED off**: on swaps the left stick and the d-pad),
+A = cross, B = circle; read with libusb (no xpad on the Jetson), USB permission from `requirements/udev-rules.sh`.
+Key check: `./examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml`. DualSense fallback: `joy.yaml`.
+
 ## 4. Olaf code map
 
 | Part | Code | Training counterpart |

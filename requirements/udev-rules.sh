@@ -12,6 +12,8 @@ KERNEL=="ttyUSB*", KERNELS=="1-1.3", ATTRS{idVendor}=="10c4", ATTRS{idProduct}==
 KERNEL=="ttyUSB*", KERNELS=="1-1.1", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS2"
 KERNEL=="ttyUSB*", KERNELS=="1-1.4", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS3"
 ACTION=="add", SUBSYSTEM=="usb-serial", ATTR{latency_timer}="1"
+# Logitech F710 receiver, XInput mode (switch on X): read with libusb, no kernel driver.
+SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c21f", MODE="0666"
 EOF
 
 sudo udevadm control --reload-rules

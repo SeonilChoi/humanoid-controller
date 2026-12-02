@@ -1,5 +1,7 @@
 # Logitech F710 (switch on "X", XInput mode). Read over libusb: device is "vid:pid" in hex.
-# Key check: ./examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml (needs sudo or a udev rule)
+# MODE LED must be off (on: the left stick and the d-pad are swapped, so WALK gets no vx / vy).
+# Key check: ./examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml
+# USB permission: requirements/udev-rules.sh (or run with sudo).
 type: f710
 device: "046d:c21f"
 period: 4000

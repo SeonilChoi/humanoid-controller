@@ -47,6 +47,10 @@ cd ~/humanoid_controller_olaf/build
 스틱: WALK 왼쪽 스틱 = 경로 vx / vy, 오른쪽 스틱 좌우 = 회전(vx −0.12..0.15 m/s, vy ±0.068 m/s, wz ±0.4 rad/s,
 학습과 같이 참조 키 범위로 투영). STAND 왼쪽 스틱 = 몸통 pitch / roll, 오른쪽 스틱 = 몸통 yaw / 높이(dz −3..+1.5 cm).
 
+패드(12-02): Logitech F710 (`joy_f710.yaml`, 스위치 X, **MODE LED 끔**: 켜면 왼쪽 스틱과 십자키가 바뀐다),
+A = cross, B = circle; libusb로 읽음(Jetson에 xpad 없음), USB 권한은 `requirements/udev-rules.sh`.
+키 확인: `./examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml`. DualSense로 되돌리려면 `joy.yaml`.
+
 ## 4. Olaf 코드 구조
 
 | 부분 | 코드 | 학습 쪽 대응 |
