@@ -1,0 +1,45 @@
+t,phase,event,leg,rep,step,target_tau,note
+2.201819,setup,hip_temperature_start,R,0,-1,0.000,23.000000
+2.202017,setup,procedure_lifted,R,0,-1,0.000,clamp on from the start; load direction -1; preload 0.500000
+2.202355,start_hold,phase_start,R,0,-1,0.000,prompt
+2.202652,start_hold,seg_hold,R,0,-1,0.000,
+2.702488,start_hold,pelvis_reference,R,0,-1,0.000,250 samples
+4.128543,start_hold,operator_continue,R,0,-1,0.000,
+4.128826,start_hold,rot_imu_rate,R,0,-1,0.000,191 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+4.128847,start_hold,phase_end,R,0,-1,0.000,done
+4.129252,move_to_pose,phase_start,R,0,-1,0.000,prompt
+4.129445,move_to_pose,seg_move,R,0,-1,0.000,
+20.994407,move_to_pose,rot_imu_rate,R,0,-1,0.000,1666 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+20.994448,move_to_pose,phase_end,R,0,-1,0.000,done
+20.995081,pose_hold,phase_start,R,0,-1,0.000,prompt
+20.995253,pose_hold,seg_hold,R,0,-1,0.000,
+107.076855,pose_hold,operator_continue,R,0,-1,0.000,
+107.082757,pose_hold,rot_imu_rate,R,0,-1,0.000,8470 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+107.082785,pose_hold,phase_end,R,0,-1,0.000,done
+107.083192,axiscal_pre,phase_start,R,0,-1,0.000,prompt
+107.083385,axiscal_pre,seg_still,R,0,-1,0.000,
+107.583337,axiscal_pre,pelvis_reference,R,0,-1,0.000,250 samples
+117.083436,axiscal_pre,seg_sine,R,0,-1,0.000,
+132.083415,axiscal_pre,seg_still,R,0,-1,0.000,
+142.085460,axiscal_pre,rot_imu_rate,R,0,-1,0.000,3447 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+142.085510,axiscal_pre,phase_end,R,0,-1,0.000,done
+142.085932,baseline_pre,phase_start,R,0,-1,0.000,prompt
+142.086119,baseline_pre,seg_baseline,R,0,-1,0.000,
+142.586093,baseline_pre,link_reference,R,0,-1,0.000,250 samples
+172.087906,baseline_pre,rot_imu_rate,R,0,-1,0.000,2961 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+172.087952,baseline_pre,phase_end,R,0,-1,0.000,done
+172.088421,load_check,phase_start,R,0,-1,0.000,prompt
+172.088606,load_check,seg_ramp,R,0,0,-0.500,
+172.588645,load_check,seg_settle,R,0,0,-0.500,
+173.588646,load_check,seg_avg,R,0,0,-0.500,
+175.588696,load_check,seg_ramp,R,0,1,-0.500,
+176.088651,load_check,seg_settle,R,0,1,-2.000,
+176.390742,load_check,abort,R,0,1,-2.000,roll housing rotated 2.00052 deg relative to the pelvis (heading removed) > 2 (clamp or jig slipping?)
+176.391019,load_check,rot_imu_rate,R,0,-1,0.000,428 samples, median interval 10.0 ms, max 20.0 ms (IMU timeout 50 ms)
+176.891208,load_check,phase_end,R,0,1,-2.000,abort
+176.891729,end_hold,phase_start,R,0,-1,0.000,prompt
+176.891922,end_hold,seg_hold,R,0,-1,0.000,
+176.913993,end_hold,abort,R,0,-1,0.000,right_hip_roll velocity 0.538953 rad/s > 0.5 (clamp loose?)
+176.914046,end_hold,rot_imu_rate,R,0,-1,0.000,3 samples, median interval 10.0 ms, max 10.0 ms (IMU timeout 50 ms)
+177.414214,end_hold,phase_end,R,0,-1,0.000,abort
+177.414397,end,hip_temperature_end,R,0,-1,0.000,23.000000

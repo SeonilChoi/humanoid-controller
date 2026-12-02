@@ -1,0 +1,6 @@
+# Logitech F710 (switch on "X", XInput mode). Read over libusb: device is "vid:pid" in hex.
+# Key check: ./examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml (needs sudo or a udev rule)
+type: f710
+device: "046d:c21f"
+period: 4000
+axis_layout: genericjoy.yaml
