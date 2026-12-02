@@ -13,7 +13,10 @@ constexpr unsigned char EP_IN = 0x81;
 constexpr unsigned char EP_OUT = 0x02;
 constexpr int INTERFACE = 0;
 constexpr int REPORT_SIZE = 32;
-constexpr unsigned int READ_TIMEOUT_MS = 1;
+// The receiver's IN endpoint is polled every 4 ms (bInterval 4). A 1 ms read was cancelled before the host ever
+// polled it, so no report arrived (12-02 robot PC: connected, values never changed). The read returns as soon as a
+// report arrives; the timeout only bounds the idle wait (XInput reports only on change) and the stop() delay.
+constexpr unsigned int READ_TIMEOUT_MS = 50;
 
 float stick(int16_t raw, float threshold = 0.1f) {
     const float v = std::clamp(static_cast<float>(raw) / 32767.0f, -1.0f, 1.0f);
