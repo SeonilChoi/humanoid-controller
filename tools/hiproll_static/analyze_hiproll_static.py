@@ -438,6 +438,14 @@ def main():
     warnings = []
     if meta["dry_run"]:
         warnings.append("DRY RUN: the data are from the simulated rig (example_hiproll_static --dry-run), not a measurement")
+    if meta.get("zero_mode") == "none":
+        warnings.append("zero_mode none: joint angles are raw encoder angles (no homing); the URDF axis is taken at hip yaw 0. "
+                        "dq_e, dq_l, delta and c use only changes and are not affected")
+    if meta.get("procedure") == "lifted":
+        lf = meta.get("lifted", {})
+        warnings.append(f"procedure lifted: one-sided stop (outward only), load direction {lf.get('load_direction')}, preload "
+                        f"{lf.get('preload')} N*m; delta is relative to the first preload hold of each repetition, only one torque "
+                        "sign is loaded (no positive / negative comparison, no backlash estimate), axis calibration swings one-sided")
     if meta["status"] != "done":
         warnings.append(f"run status '{meta['status']}' ({meta.get('abort_reason', '')}); phases {meta['phases']}")
 
@@ -451,7 +459,8 @@ def main():
     yaw_joint = f"{'left' if leg == 'L' else 'right'}_hip_yaw"
 
     def urdf_axis(ph):
-        q_yaw = float(ph["motors"][f"{yaw_joint}_q"].mean()) if ph else 0.0
+        # without homing the logged angles are raw encoder angles: take the hip yaw as 0 (the jig holds it there)
+        q_yaw = float(ph["motors"][f"{yaw_joint}_q"].mean()) if ph and meta.get("zero_mode", "homing") != "none" else 0.0
         a, chain = urdf_axis_in_pelvis(urdf[0], hip, {yaw_joint: q_yaw})
         return a, chain, q_yaw
 

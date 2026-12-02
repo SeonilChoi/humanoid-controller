@@ -31,15 +31,60 @@ kinematics).
 cd ~/humanoid_controller_olaf/build && cmake .. && make -j2 example_hiproll_static
 # 1. dry run first: no hardware is opened, a simulated rig stands in (all prompts answered automatically)
 ./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast
-./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast --fault link@80
-#    faults: torque velocity link pelvis temp other_torque comm_motor comm_imu, @ program time in s (80 s = inside load_check);
-#    tauff_ignored / torque_overread @0 show the check-run verdicts
+./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast --fault link@90
+#    faults: torque velocity link pelvis temp other_torque comm_motor comm_imu, @ program time in s (procedure lifted:
+#    90 s = inside load_check, 120-250 s = load); tauff_ignored / torque_overread @0 show the check-run verdicts;
+#    wrong_direction @0 puts the one-sided stop on the other side (the check run must abort at the preload)
 # 2. the real test, one leg per run
 ./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L
 ./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg R
 # 3. analysis (any PC with numpy + matplotlib; SciencePlots for the paper style: pip install SciencePlots)
 python3 tools/hiproll_static/analyze_hiproll_static.py build/hiproll_logs/hiproll_<date>_<time>_L
 ```
+
+### Procedure `lifted` (default, 12-02 jig with the foot plate)
+
+The robot sits on the jig at the **joint zero** (20 / −40 / 20 deg seen from the floor; motor angle 0) with the hip roll
+clamp **already attached**. The clamp is a **one-sided stop**: it only keeps the leg from swinging outward. So every
+torque presses the leg outward into the stop, and the hip roll never goes below a small preload while it is
+torque-controlled.
+
+| Step | What the program does | Operator |
+|---|---|---|
+| start | `zero_mode: current`: the start pose becomes 0 (no homing); every joint holds it | robot at the zero pose, clamp on; checklist `y` |
+| `start_hold` | holds | Enter = raise the legs |
+| `move_to_pose` | **both legs** rise slowly to hip_pitch +25°, knee −50°, ankle_pitch −25° from the zero (= 45 / −90 / 45 deg seen from the floor). Minimum-jerk: zero speed at start and end, peak `move_speed` 0.1 rad/s, ~16 s | watch |
+| `pose_hold` | holds | check clamp / IMU holder, Enter = start the measurement |
+| `axiscal_pre` | 10 s still, hip roll swings 0.1 rad **away from the stop and back** (1 − cos, 0.2 Hz × 3), 10 s still | — |
+| `baseline_pre`, `load_check`, `load_confirm`, `load`, `baseline_post` | as in the guide (below), but the torque steps are `load_direction` × [0.5, 2, 4, 6, 8, 10, 8, 6, 4, 2, 0.5] N·m and the rest level is the 0.5 N·m preload. After the load the hip roll eases back to its pre-load angle (2 s) | Enter after the check run |
+| `axiscal_post` | as `axiscal_pre` | — |
+| `end_hold` | holds | Enter = lower the legs |
+| `move_to_start` | both legs come down slowly to the start pose, then every joint is damped and the logs are closed | — |
+
+- `lifted.load_direction` (default −1 for both legs) is the sign of the hip roll angle that pushes the leg **outward**:
+  in the URDF the left axis is −x and the right +x in the pelvis frame, so outward is q < 0 on both sides. If it is wrong,
+  the leg swings away from the stop at the 0.5 N·m preload of the check run and the roll-housing rotation abort (2°)
+  stops it; the program then points at this key.
+- After an abort, `q` at a prompt or one Ctrl+C, the program keeps holding the legs (`end_hold`) and lowers them on
+  Enter; only the motor checks stay active while they come down. `q` at that prompt or a second Ctrl+C damps at once
+  (the raised legs then drop). A lost motor link damps at once.
+- Analysis: δ is relative to the first preload hold of each repetition; only one torque sign is loaded, so the
+  positive / negative comparison and the backlash estimate are empty (the analysis README says so).
+
+`procedure: guide` keeps the original sequence below (free leg, clamp attached and removed mid-test, ± torque).
+
+### Zero: no homing on the jig
+
+Homing drives every joint against its stopper, which the jig does not allow. `zero_mode: current` (default, procedure
+`lifted`) takes the start pose as 0, so the robot must be at the joint zero when the program starts. With `zero_mode: none` no zero is
+set, and the drivers command and report the **raw encoder angles**: same axis and sign as after homing, unknown offset.
+The test uses only changes (Δq_e, Δq_l, δ), so c is unaffected. In this mode:
+- `hold_pose` must be `current`: every joint holds the pose it has at start.
+- The motor.yaml min / max (which assume a homed zero) are replaced by start ± `relative_range` (hip roll 0.45 rad,
+  others 0.3 rad), both for the command clamp and for the range abort.
+- The analysis takes the URDF hip roll axis at hip yaw 0 and says so in its README.
+
+`zero_mode: homing` (as example_sysid) is still there for a robot that is off the jig.
 
 ### Before the first real run
 
@@ -55,7 +100,7 @@ waits for the operator:
 
 | Phase | What happens | Operator |
 |---|---|---|
-| (start) | checklist of guide section 1; homing (legs must be free); move to `hold_pose` (URDF zero) | type `y` |
+| (start) | checklist of guide section 1; **no homing** (`zero_mode: none`, the default): every joint holds the pose it is in | before starting: motors powered, tested leg put by hand where the clamp plate holes meet the rail (roll / yaw about 0), not clamped; type `y` |
 | `axiscal_pre` | 3.1: 10 s still, hip roll q_des = q0 + 0.15 sin(2π·0.2 t) for 15 s, 10 s still. Walking gains | leg free, no clamp plate |
 | `clamp_attach` | every joint holds | attach the clamp plate, Enter |
 | `baseline_pre` | 3.2: 30 s still, clamped. The first 0.5 s set the link reference | — |

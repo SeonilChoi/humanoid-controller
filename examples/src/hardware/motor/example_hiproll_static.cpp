@@ -119,8 +119,13 @@ std::array<double, N> read12(const YAML::Node& node, const char* key) {
 struct Config {
     std::string config_file;
     std::string zero_mode{"homing"};
+    std::string procedure{"guide"};  // guide (free leg, two-way clamp attached mid-test) / lifted (one-sided stop, legs raised)
+    std::array<double, N> test_pose{};  // lifted: joint offsets from the start pose (zero pose) to the test pose
+    int load_dir{-1};          // lifted: sign of the hip roll angle that presses the leg into the jig stop
+    double preload{0.5};       // lifted: N*m into the stop whenever the hip roll is torque-controlled and unloaded
     int loop_period_us{2000};
     bool hold_current{false};
+    std::array<double, N> relative_range{};  // zero_mode none: allowed |q - q_start| per joint (rad)
     std::array<double, N> hold_pose{};
     double move_speed{0.2};
     std::string sensor_config;
@@ -155,12 +160,22 @@ Config load_config(const std::string& file, char leg) {
     c.config_file = file;
     c.zero_mode = r["zero_mode"].as<std::string>("homing");
     c.loop_period_us = r["loop_period_us"].as<int>(2000);
+    if (c.zero_mode != "homing" && c.zero_mode != "current" && c.zero_mode != "none") {
+        throw std::runtime_error("zero_mode must be 'none', 'homing' or 'current'.");
+    }
     if (r["hold_pose"].IsScalar() && r["hold_pose"].as<std::string>() == "current") {
         c.hold_current = true;
     } else {
         c.hold_pose = read12(r, "hold_pose");
     }
-    c.move_speed = r["move_speed"].as<double>(0.2);
+    if (c.zero_mode == "none") {
+        // no zero is set, so angles are raw encoder angles: a numeric hold_pose and the motor.yaml min / max mean nothing
+        if (!c.hold_current) throw std::runtime_error("zero_mode none needs hold_pose: current");
+        c.relative_range = read12(r, "relative_range");
+    }
+    c.move_speed = r["move_speed"].as<double>(0.1);
+    c.procedure = r["procedure"].as<std::string>("guide");
+    if (c.procedure != "guide" && c.procedure != "lifted") throw std::runtime_error("procedure must be 'guide' or 'lifted'.");
     const YAML::Node imu = r["imu"];
     c.sensor_config = imu["sensor_config"].as<std::string>();
     c.imu_ref_index = imu["ref_index"].as<int>(0);
@@ -188,11 +203,28 @@ Config load_config(const std::string& file, char leg) {
     c.seq.rest = s["rest_time"].as<double>(10.0);
     c.first_check = s["first_check"].as<bool>(true);
     c.first_check_max = s["first_check_max"].as<double>(4.0);
+    if (c.procedure == "lifted") {
+        // the jig stops the leg only in one direction: every load pushes into the stop, never below the preload
+        const YAML::Node l = r["lifted"];
+        c.test_pose = read12(l, "test_pose");
+        c.load_dir = l["load_direction"][std::string(1, leg)].as<int>();
+        if (c.load_dir != 1 && c.load_dir != -1) throw std::runtime_error("lifted.load_direction must be +1 or -1");
+        c.preload = l["preload"].as<double>(0.5);
+        const auto mags = l["steps"].as<std::vector<double>>();
+        c.seq.steps.clear();
+        for (const double v : mags) {
+            if (v < c.preload - 1e-9) throw std::runtime_error("lifted.steps are magnitudes >= preload");
+            c.seq.steps.push_back(c.load_dir * v);
+        }
+        c.seq.rest_level = c.load_dir * c.preload;
+        if (c.first_check_max < c.preload) throw std::runtime_error("first_check_max below the preload");
+    }
     const YAML::Node a = r["axis_cal"];
     c.still = a["still_time"].as<double>(10.0);
     c.sine_amp = a["amplitude"].as<double>(0.15);
     c.sine_freq = a["frequency"].as<double>(0.2);
     c.sine_cycles = a["cycles"].as<int>(3);
+    if (c.procedure == "lifted") c.sine_amp = a["one_sided_amplitude"].as<double>(0.1);
     c.baseline = r["baseline_time"].as<double>(30.0);
     c.ref_capture = r["reference_capture_time"].as<double>(0.5);
     const YAML::Node ab = r["abort"];
@@ -474,6 +506,8 @@ struct PhaseOpts {
     bool print_holds{false};        // print a line per averaging window
     bool clamped_after{false};      // dry run: the clamp is on after this phase
     bool unclamped_after{false};
+    bool returning{false};          // lowering the legs after the test / an abort: a first Ctrl+C is ignored, and only the
+                                    // motor checks stay (no IMU, link, pelvis or temperature abort while the legs come down)
 };
 
 class Test {
@@ -488,6 +522,8 @@ public:
             kd_w_[i] = info[i].kd_driver * info[i].to_joint();
             lo_[i] = info[i].min + HW_MARGIN;
             hi_[i] = info[i].max - HW_MARGIN;
+            pos_min_[i] = info[i].min - HW_MARGIN;
+            pos_max_[i] = info[i].max + HW_MARGIN;
         }
         events_ = std::fopen((dir_ / (stem_ + "_events.csv")).c_str(), "w");
         if (events_ == nullptr) throw std::runtime_error("cannot open the events file");
@@ -513,6 +549,16 @@ public:
     void event(const std::string& phase, const std::string& ev, int rep, int step, double target, const std::string& note) {
         std::fprintf(events_, "%.6f,%s,%s,%c,%d,%d,%.3f,%s\n", now(), phase.c_str(), ev.c_str(), leg_, rep, step, target, note.c_str());
         std::fflush(events_);
+    }
+
+    // zero_mode none: command clamp and range check become a window around the start pose (raw encoder angles).
+    void set_relative_limits(const std::array<double, N>& start, const std::array<double, N>& range) {
+        for (int i = 0; i < N; ++i) {
+            lo_[i] = start[i] - range[i];
+            hi_[i] = start[i] + range[i];
+            pos_min_[i] = lo_[i] - HW_MARGIN;
+            pos_max_[i] = hi_[i] + HW_MARGIN;
+        }
     }
 
     void refresh_state() {
@@ -556,7 +602,7 @@ public:
             const double t = now();
             const double tp = t - tp0;
             if (opt.duration >= 0.0 && tp >= opt.duration) break;
-            if (g_sigint) {
+            if (g_sigint > (opt.returning ? 1 : 0)) {
                 end = End::Stop;
                 event(name, "operator_stop", hip.rep, hip.step, hip.target, "Ctrl+C");
                 break;
@@ -606,8 +652,8 @@ public:
                 in.error[i] = st_[i].error;
                 in.q_des[i] = i == hip_ ? hip.q_des : hold_[i];
                 in.position_mode[i] = i != hip_ || (hip.position_mode && hip.kp > 0.5 * kp_w_[hip_]);
-                in.pos_min[i] = info_[i].min - HW_MARGIN;
-                in.pos_max[i] = info_[i].max + HW_MARGIN;
+                in.pos_min[i] = pos_min_[i];
+                in.pos_max[i] = pos_max_[i];
             }
             in.motor_comm_fault = be_.comm_fault();
             if (cfg_.abort.motor_stale_check) {
@@ -621,7 +667,12 @@ public:
             if (rot_fresh_.stale(tn, cfg_.abort.comm_timeout)) in.imu_stale = "rotation IMU (index " + std::to_string(cfg_.imu_rot_index) + ")";
             in.link_valid = opt.link_check && link_ref_valid_;
             in.link_rotation = qangle(qmul(q_rel, qconj(link_ref_)));
-            in.pelvis_valid = pelvis_ref_valid_;
+            in.pelvis_valid = pelvis_ref_valid_ && !opt.returning;
+            if (opt.returning) {
+                in.imu_stale.clear();
+                in.temp.fill(0.0);
+                in.tau[hip_] = 0.0;  // the hip roll is position-held here (tracking error still checked)
+            }
             in.pelvis_tilt = tilt_change(ref_.q, pelvis_ref_);
             write_motor_row(fm, tn, hip, in);
             // event per segment change, print per averaging window
@@ -678,10 +729,15 @@ public:
     // Method A: does the motor apply tau_ff (reported tau follows tau_ff, q_e moves with it) and how far does the reported
     // torque overshoot tau_ff (the abort limit must clear max_step x that ratio).
     std::string check_run_report(const std::string& method, double max_step, double abort_torque) const {
+        // reference holds: the smallest |target| (0 N*m, or the preload against a one-sided stop)
+        double t_min = 1e9;
+        for (const auto& h : holds_) {
+            if (h.phase == "load_check") t_min = std::min(t_min, std::abs(h.target));
+        }
         std::vector<const HoldRecord*> z, loaded;
         for (const auto& h : holds_) {
             if (h.phase != "load_check") continue;
-            (std::abs(h.tau_ff) < 1e-9 && std::abs(h.target) < 1e-9 ? z : loaded).push_back(&h);
+            (std::abs(std::abs(h.target) - t_min) < 1e-9 ? z : loaded).push_back(&h);
         }
         std::ostringstream o;
         o.setf(std::ios::fixed);
@@ -692,10 +748,17 @@ public:
         q0 /= static_cast<double>(z.size());
         double sx = 0, sy = 0, sxx = 0, sxy = 0, rmin = 1e9, rmax = -1e9, rsum = 0;
         const double n = static_cast<double>(loaded.size());
+        double x0 = 0.0, t0 = 0.0;
+        for (const auto* h : z) {
+            x0 += method == "A" ? h->tau_ff : h->target;
+            t0 += h->tau;
+        }
+        x0 /= static_cast<double>(z.size());
+        t0 /= static_cast<double>(z.size());
         for (const auto* h : loaded) {
-            const double x = method == "A" ? h->tau_ff : h->target, y = h->q - q0;
+            const double x = (method == "A" ? h->tau_ff : h->target) - x0, y = h->q - q0;
             sx += x; sy += y; sxx += x * x; sxy += x * y;
-            const double r = h->tau / x;
+            const double r = (h->tau - t0) / x;  // torque change per command change (equals tau / tau_ff from 0)
             rmin = std::min(rmin, r);
             rmax = std::max(rmax, r);
             rsum += r;
@@ -851,7 +914,7 @@ private:
     std::string stem_;
     int hip_{2};
     double dt_{0.002};
-    std::array<double, N> kp_w_{}, kd_w_{}, lo_{}, hi_{}, hold_{};
+    std::array<double, N> kp_w_{}, kd_w_{}, lo_{}, hi_{}, pos_min_{}, pos_max_{}, hold_{};
     std::array<MotorState, N> st_{};
     ImuSample ref_{}, rot_{};
     std::array<Freshness, N> motor_fresh_{};
@@ -890,7 +953,8 @@ bool ask_yes(const std::string& msg) {
 int main(int argc, char* argv[]) {
     if (argc < 4) {
         std::cerr << "Usage: " << argv[0] << " <motor.yaml> <hiproll_static.yaml> <output_dir> --leg L|R [--dry-run [--fast] [--fault <name>@<t>]]\n"
-                  << "  faults (dry run): torque velocity link pelvis temp other_torque comm_motor comm_imu tauff_ignored torque_overread;"
+                  << "  faults (dry run): torque velocity link pelvis temp other_torque comm_motor comm_imu tauff_ignored torque_overread"
+                  << " wrong_direction (lifted: the stop is on the other side);"
                   << " t = program time in s" << std::endl;
         return 1;
     }
@@ -934,6 +998,8 @@ int main(int argc, char* argv[]) {
     const auto info = load_motor_info(argv[1]);
     Config cfg = load_config(argv[2], leg);
     cfg.dry.fault = fault;
+    cfg.dry.raw_start = cfg.zero_mode == "none";
+    if (cfg.procedure == "lifted") cfg.dry.stop_dir = fault == "wrong_direction" ? -cfg.load_dir : cfg.load_dir;
     cfg.dry.fault_time = fault_t;
     const int hip = leg == 'L' ? 2 : 3;
     if (!info[hip].unitree && cfg.method == "A") {
@@ -970,7 +1036,17 @@ int main(int argc, char* argv[]) {
               << kJointNames[hip] << "), method " << cfg.method << ", log " << dir << std::endl;
     std::cout << "[hiproll] hip roll walking gains: kp " << info[hip].kp_driver * info[hip].to_joint() << " N*m/rad, kd "
               << info[hip].kd_driver * info[hip].to_joint() << " N*m*s/rad (joint side); method A kd " << cfg.kd_a << std::endl;
-    if (!dry) {
+    if (!dry && cfg.procedure == "lifted") {
+        std::cout << "[hiproll] Check before starting (procedure lifted):\n"
+                  << "  - pelvis plate pressed onto the rail, base rails clamped to the table\n"
+                  << "  - robot at the zero pose (20 / -40 / 20 deg seen from the floor, motor angle 0); no homing is done\n"
+                  << "  - hip roll clamp attached; it stops the leg only from swinging outward. The load presses the leg into it\n"
+                  << "    (lifted.load_direction " << cfg.load_dir << " for leg " << leg << ", preload " << cfg.preload << " N*m)\n"
+                  << "  - room for both legs to rise to 45 / -90 / 45 deg (feet clear of the foot plate and the jig)\n"
+                  << "  - rotation IMU holder screwed to the roll housing back cover, cable with slack\n"
+                  << "  - one person holds the emergency stop" << std::endl;
+        if (!ask_yes("[hiproll] All done?")) return 0;
+    } else if (!dry) {
         std::cout << "[hiproll] Check before starting (guide section 1):\n"
                   << "  - pelvis plate pressed onto the rail (bolts / toggle clamps), not only resting on the guide blocks\n"
                   << "  - the two long base rails clamped to the table\n"
@@ -1016,6 +1092,10 @@ int main(int argc, char* argv[]) {
           << "  \"leg\": " << json_str(std::string(1, leg)) << ",\n"
           << "  \"hip_joint\": " << json_str(kJointNames[hip]) << ",\n"
           << "  \"hip_index\": " << hip << ",\n"
+          << "  \"zero_mode\": " << json_str(cfg.zero_mode) << ",\n"
+          << "  \"procedure\": " << json_str(cfg.procedure) << ",\n"
+          << "  \"lifted\": {\"test_pose\": " << json_arr(cfg.test_pose) << ", \"load_direction\": " << cfg.load_dir
+          << ", \"preload\": " << cfg.preload << ", \"stop\": \"one-sided (outward only)\"},\n"
           << "  \"method\": " << json_str(cfg.method) << ",\n"
           << "  \"method_a_kd_joint\": " << cfg.kd_a << ",\n"
           << "  \"method_b\": {\"torque_gain\": " << cfg.b_gain << ", \"max_rate\": " << cfg.b_max_rate << ", \"torque_filter\": "
@@ -1065,21 +1145,41 @@ int main(int argc, char* argv[]) {
                 real->manager().set_zero_offset();
                 std::this_thread::sleep_for(std::chrono::milliseconds(1000));
             } else {
-                throw std::runtime_error("zero_mode must be 'homing' or 'current'.");
+                // none: no homing, no zero. Wait until every motor has answered (a motor that never replied reads all 0).
+                const auto t_wait = SteadyClock::now();
+                while (true) {
+                    motor_interface::motor_state_t s[N]{};
+                    real->manager().read(s);
+                    std::string missing;
+                    for (int i = 0; i < N; ++i) {
+                        if (s[i].position == 0.0 && s[i].velocity == 0.0 && s[i].torque == 0.0 && s[i].temperature == 0.0) missing += std::string(" ") + kJointNames[i];
+                    }
+                    if (missing.empty()) break;
+                    if (SteadyClock::now() - t_wait > std::chrono::seconds(3)) throw std::runtime_error("no motor data from" + missing);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                }
             }
         }
         test.refresh_state();
         std::array<double, N> start{};
         for (int i = 0; i < N; ++i) start[i] = test.state()[i].position;
+        if (cfg.zero_mode == "none") {
+            test.set_relative_limits(start, cfg.relative_range);
+            std::cout << "[hiproll] zero_mode none: no homing; joints hold the pose they are in now (raw encoder angles), "
+                         "range = start +- relative_range." << std::endl;
+            test.event("setup", "zero_mode_none", 0, -1, 0.0, "raw encoder angles; hold = start pose");
+        }
         temp_start = test.state()[hip].temperature;
         test.event("setup", "hip_temperature_start", 0, -1, 0.0, std::to_string(temp_start));
         std::cout << "[hiproll] " << kJointNames[hip] << " temperature at start: " << temp_start << " C" << std::endl;
-        const std::array<double, N> goal = cfg.hold_current ? start : cfg.hold_pose;
+        const bool lifted = cfg.procedure == "lifted";
+        // lifted: the start pose is the joint zero (20 / -40 / 20 deg seen from the floor); the test pose is that plus
+        // test_pose (both legs raised). guide: hold_pose.
+        std::array<double, N> goal = cfg.hold_current ? start : cfg.hold_pose;
+        if (lifted) {
+            for (int i = 0; i < N; ++i) goal[i] = (cfg.zero_mode == "homing" ? 0.0 : start[i]) + cfg.test_pose[i];
+        }
 
-        // move to the hold pose (straight line at move_speed), every joint position-held
-        double dist = 0.0;
-        for (int i = 0; i < N; ++i) dist = std::max(dist, std::abs(goal[i] - start[i]));
-        const double move_time = std::max(1.0, dist / cfg.move_speed) + 0.5;
         auto hold_hip = [&](double q) {
             HipCmd h;
             h.q_des = q;
@@ -1087,25 +1187,72 @@ int main(int argc, char* argv[]) {
             h.kd = test.kd_walk(hip);
             return h;
         };
-        test.hold() = start;
-        End e = test.run_phase("move_to_hold", PhaseOpts{move_time, ""}, [&](double tp, double, const auto&) {
-            const double a = std::min(1.0, tp / std::max(0.5, move_time - 0.5));
-            for (int i = 0; i < N; ++i) test.hold()[i] = start[i] + (goal[i] - start[i]) * a;
-            HipCmd h = hold_hip(test.hold()[hip]);
-            h.seg = "move";
-            return h;
-        });
+        // Slow move of every joint from 'from' to 'to': minimum-jerk blend (starts and stops at zero velocity), the
+        // fastest joint peaks at move_speed. Every joint position-held with the walking gains.
+        auto move_phase = [&](const std::string& name, const std::array<double, N> from, const std::array<double, N> to,
+                              bool returning) {
+            double dist = 0.0;
+            for (int i = 0; i < N; ++i) dist = std::max(dist, std::abs(to[i] - from[i]));
+            const double t_move = std::max(1.0, 1.875 * dist / cfg.move_speed);
+            PhaseOpts o{t_move + 0.5, "Moving slowly (" + std::to_string(t_move) + " s, peak " + std::to_string(cfg.move_speed) +
+                                          " rad/s). Ctrl+C " + (returning ? "twice " : "") + "= stop and damp."};
+            o.returning = returning;
+            test.hold() = from;
+            const End r = test.run_phase(name, o, [&, from, to, t_move](double tp, double, const auto&) {
+                const double a = min_jerk(tp / t_move);
+                for (int i = 0; i < N; ++i) test.hold()[i] = from[i] + (to[i] - from[i]) * a;
+                HipCmd h = hold_hip(test.hold()[hip]);
+                h.seg = "move";
+                return h;
+            });
+            if (r == End::Done) test.hold() = to;
+            return r;
+        };
+        auto hold_profile_q = [&](const char* seg) {
+            return [&, seg](double, double, const auto&) {
+                HipCmd h = hold_hip(test.hold()[hip]);
+                h.seg = seg;
+                return h;
+            };
+        };
+
+        End e = End::Done;
+        bool legs_raised = false;
+        if (lifted) {
+            backend->set_clamped(true);  // dry run: the one-sided stop is on from the start
+            test.hold() = start;
+            test.event("setup", "procedure_lifted", 0, -1, 0.0,
+                       "clamp on from the start; load direction " + std::to_string(cfg.load_dir) + "; preload " + std::to_string(cfg.preload));
+            PhaseOpts o;
+            o.prompt = "Robot at the zero pose (20 / -40 / 20 deg), clamp attached, every joint holding. Enter = raise BOTH legs "
+                       "slowly to the test pose (45 / -90 / 45 deg seen from the floor).";
+            o.capture_pelvis_ref = true;
+            e = test.run_phase("start_hold", o, hold_profile_q("hold"));
+            if (e == End::Done) {
+                legs_raised = true;
+                e = move_phase("move_to_pose", start, goal, false);
+            }
+            if (e == End::Done) {
+                PhaseOpts w;
+                w.prompt = "Test pose reached; holding. Check the clamp and the IMU holder. Enter = start the measurement.";
+                e = test.run_phase("pose_hold", w, hold_profile_q("hold"));
+            }
+        } else {
+            e = move_phase("move_to_hold", start, goal, false);
+        }
         test.hold() = goal;
         double q_hip = goal[hip];
 
-        // 3.1 axis calibration: still, sine, still (hip roll position mode, walking gains)
+        // 3.1 axis calibration: still, sine, still (hip roll position mode, walking gains). lifted: the stop allows
+        // motion only away from it, so the hip roll swings one-sided, q0 -> q0 - load_dir * amplitude -> q0 (1 - cos).
         const double sine_time = cfg.sine_cycles / cfg.sine_freq;
         const double cal_time = 2 * cfg.still + sine_time;
         auto axis_profile = [&](double tp, double, const auto&) {
             HipCmd h = hold_hip(q_hip);
             h.seg = "still";
             if (tp >= cfg.still && tp < cfg.still + sine_time) {
-                h.q_des = q_hip + cfg.sine_amp * std::sin(2 * PI * cfg.sine_freq * (tp - cfg.still));
+                const double ph = 2 * PI * cfg.sine_freq * (tp - cfg.still);
+                h.q_des = lifted ? q_hip - cfg.load_dir * cfg.sine_amp * 0.5 * (1.0 - std::cos(ph)) : q_hip + cfg.sine_amp * std::sin(ph);
                 h.seg = "sine";
             }
             return h;
@@ -1130,10 +1277,12 @@ int main(int argc, char* argv[]) {
                 BState& b = *bp;
                 HipCmd h = hold_hip(q_hip);
                 const double kpw = test.kp_walk(hip), kdw = test.kd_walk(hip);
-                if (tp < t_in) {  // method A hand-over: kp -> 0, kd -> kd_a, tau_ff 0
+                if (tp < t_in) {  // method A hand-over: kp -> 0, kd -> kd_a, tau_ff 0 -> rest level (preload)
                     const double a = tp / t_in;
                     h.kp = kpw * (1 - a);
                     h.kd = kdw + (cfg.kd_a - kdw) * a;
+                    h.tau_ff = cfg.seq.rest_level * a;
+                    h.target = h.tau_ff;
                     h.seg = "handover";
                     h.position_mode = false;
                     return h;
@@ -1142,7 +1291,7 @@ int main(int argc, char* argv[]) {
                 SequencePoint p = seq.at(ts);
                 const char* seg = p.seg;
                 if (ts >= t_seq) {
-                    p.target = 0.0;
+                    p.target = cfg.seq.rest_level;
                     p.rep = 0;
                     p.step = -1;
                     seg = wait_after ? "wait" : (handback_out ? "handback" : "end");
@@ -1163,6 +1312,7 @@ int main(int argc, char* argv[]) {
                             b.init = true;
                         }
                         h.q_des = b.q_prev;
+                        h.tau_ff = p.target * (1.0 - a);  // the preload goes as kp takes over
                         h.kp = kpw * a;
                         h.kd = cfg.kd_a + (kdw - cfg.kd_a) * a;
                         h.position_mode = a >= 1.0;
@@ -1190,10 +1340,11 @@ int main(int argc, char* argv[]) {
         };
 
         if (e == End::Done) {
-            e = test.run_phase("axiscal_pre", PhaseOpts{cal_time, "Axis calibration: tested leg FREE (no clamp plate). Hip roll moves +-" +
-                                                                   std::to_string(cfg.sine_amp) + " rad.", true}, axis_profile);
+            const std::string msg = lifted ? "Axis calibration: hip roll swings " + std::to_string(cfg.sine_amp) + " rad away from the stop and back."
+                                           : "Axis calibration: tested leg FREE (no clamp plate). Hip roll moves +-" + std::to_string(cfg.sine_amp) + " rad.";
+            e = test.run_phase("axiscal_pre", PhaseOpts{cal_time, msg, true}, axis_profile);
         }
-        if (e == End::Done) {
+        if (e == End::Done && !lifted) {
             PhaseOpts o;
             o.prompt = "Attach the clamp plate now (motors keep holding; do not push or pull the leg). The holes must line up with the "
                        "rail without force; if they do not, do NOT force them (that preloads the joint): q to stop. Enter when every "
@@ -1230,8 +1381,8 @@ int main(int argc, char* argv[]) {
                 e = test.run_phase("load_confirm", w, [&, last](double, double, const auto&) {
                     HipCmd h = last;
                     h.seg = "wait";
-                    h.tau_ff = 0.0;
-                    h.target = 0.0;
+                    h.tau_ff = cfg.method == "A" ? cfg.seq.rest_level : 0.0;
+                    h.target = cfg.seq.rest_level;
                     return h;
                 });
                 if (cfg.method == "B") q_hip = test.last_hip().q_des;
@@ -1252,9 +1403,21 @@ int main(int argc, char* argv[]) {
         if (e == End::Done) {
             PhaseOpts o{cfg.baseline, "Baseline after loading, clamped."};
             o.link_check = true;
-            e = test.run_phase("baseline_post", o, hold_profile("baseline"));
+            if (lifted) {
+                // the hand-back closed kp where the preload left the rotor (a few mrad into the stop): ease back over 2 s to
+                // the pre-load angle, so baseline_post and axiscal_post start from the same unloaded contact as before
+                const double q_from = q_hip, q_to = goal[hip];
+                q_hip = q_to;
+                e = test.run_phase("baseline_post", o, [&, q_from, q_to](double tp, double, const auto&) {
+                    HipCmd h = hold_hip(q_from + (q_to - q_from) * min_jerk(tp / 2.0));
+                    h.seg = "baseline";
+                    return h;
+                });
+            } else {
+                e = test.run_phase("baseline_post", o, hold_profile("baseline"));
+            }
         }
-        if (e == End::Done) {
+        if (e == End::Done && !lifted) {
             PhaseOpts o;
             o.prompt = "Remove the clamp plate now (motors keep holding). Enter when the leg is free.";
             o.unclamped_after = true;
@@ -1264,6 +1427,29 @@ int main(int argc, char* argv[]) {
             e = test.run_phase("axiscal_post", PhaseOpts{cal_time, "Axis calibration again (did the IMU move during the test?)."}, axis_profile);
         }
         status = e == End::Done ? "done" : (e == End::Abort ? "abort" : "stopped");
+        if (lifted && e == End::Abort && test.abort_reason().find("roll housing rotated") != std::string::npos) {
+            std::cout << "[hiproll] If this happened at a small torque, the leg may be moving away from the stop: check "
+                         "lifted.load_direction (" << cfg.load_dir << " for leg " << leg << ")." << std::endl;
+        }
+        // lifted: bring the legs down slowly (also after an abort / q / one Ctrl+C), unless the motors are lost
+        const std::string why = test.abort_reason();
+        const bool motors_lost = why.find("motor link fault") != std::string::npos || why.find("motor data unchanged") != std::string::npos;
+        if (lifted && legs_raised && !motors_lost && g_sigint < 2) {
+            test.hold() = {};
+            for (int i = 0; i < N; ++i) test.hold()[i] = test.state()[i].position;
+            PhaseOpts w;
+            w.prompt = e == End::Done ? "Measurement done. Enter = lower both legs slowly to the start pose (q = damp now, legs drop)."
+                                      : "Stopped. Holding the legs where they are. Enter = lower both legs slowly to the start pose "
+                                        "(q = damp now, legs drop).";
+            w.returning = true;
+            End r = test.run_phase("end_hold", w, hold_profile_q("hold"));
+            if (r == End::Done) {
+                std::array<double, N> now_q{};
+                for (int i = 0; i < N; ++i) now_q[i] = test.state()[i].position;
+                r = move_phase("move_to_start", now_q, start, true);
+            }
+            if (r != End::Done) std::cout << "[hiproll] legs not lowered (" << (r == End::Abort ? test.abort_reason() : "stopped") << ")." << std::endl;
+        }
         temp_end = test.state()[hip].temperature;
         test.event("end", "hip_temperature_end", 0, -1, 0.0, std::to_string(temp_end));
         std::cout << "[hiproll] " << kJointNames[hip] << " temperature at end: " << temp_end << " C" << std::endl;
