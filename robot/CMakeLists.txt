@@ -15,11 +15,13 @@ target_link_libraries(controller PUBLIC yaml-cpp ${ONNXRUNTIME_LIB})
 
 target_compile_features(controller PUBLIC cxx_std_17)
 
-add_library(robot src/robots/ARTI_H1.cpp)
+# Robot classes (robot/src/robots, the executable and config/robot/<robot>) live on the
+# generation branches (arti-h1, arti-h2, arti-h3). main keeps only the shared core.
+add_library(robot INTERFACE)
 
-target_include_directories(robot PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(robot INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-target_link_libraries(robot PUBLIC
+target_link_libraries(robot INTERFACE
     motor
     sensor
     joy
