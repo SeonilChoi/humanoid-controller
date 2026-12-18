@@ -29,12 +29,15 @@ program prints, and put it near the middle of that range by hand first. The knee
 gravity makes the "return" slower but does not change the result. Do one GO-M8010-6 (RS-485) and one AK45-36 (CAN).
 
 ```bash
-cd ~/humanoid_controller_olaf/build && cmake .. && make -j2 comm_timeout
+# in the colcon workspace (bench tools are not installed; they stay in the build tree)
+colcon build --packages-select humanoid_controller
+T=build/humanoid_controller/tools/comm_timeout/comm_timeout
+M=<path of this repo>/config/robot/ARTI-H1/motor.yaml
 # 1. dry run: no hardware is opened, a simulated motor with a 0.3 s timeout stands in (ratios ~1 up to 300 ms, then fall)
-./tools/comm_timeout/comm_timeout ../config/robot/ARTI-H1/motor.yaml 7 ./timeout_dry.csv --dry-run
+$T $M 7 ./timeout_dry.csv --dry-run
 # 2. left knee (id 7, GO-M8010-6, range 2.0 rad: start it mid-range), then left ankle pitch (id 9, AK45-36, range 1.25 rad)
-./tools/comm_timeout/comm_timeout ../config/robot/ARTI-H1/motor.yaml 7 ./timeout_go_m8010.csv --velocity 0.3 --max-travel 0.9
-./tools/comm_timeout/comm_timeout ../config/robot/ARTI-H1/motor.yaml 9 ./timeout_ak45.csv --velocity 0.15 --max-travel 0.5
+$T $M 7 ./timeout_go_m8010.csv --velocity 0.3 --max-travel 0.9
+$T $M 9 ./timeout_ak45.csv --velocity 0.15 --max-travel 0.5
 ```
 
 Options: `--velocity` (joint rad/s, default 0.3), `--kd` (driver units, default the motor's kd), `--run-ms` (default
