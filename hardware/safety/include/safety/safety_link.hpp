@@ -24,7 +24,6 @@ struct safety_link_config_t {
     int64_t rearm_hold_ms{1000};               // re-arm combo hold time
     int64_t tof_cal_hold_ms{1000};             // ToF floor calibration combo hold time
     int64_t tof_cal_pulse_ms{200};             // CMD_TOF_CAL stays set this long per request
-    double stood_joint_tolerance{0.1};         // rad: software e-stop "stood" = every joint this close to the target
     double motor_power_timeout{10.0};          // s: after ARMED, motors must answer within this
 };
 
@@ -46,7 +45,7 @@ public:
 
     virtual void feed() = 0;
 
-    virtual void set_host_state(uint8_t mode, bool power_req, bool soft_estop, bool stood) = 0;
+    virtual void set_host_state(uint8_t mode, bool power_req) = 0;
 
     virtual void request_tof_cal() = 0;
 
@@ -78,9 +77,8 @@ public:
     // main control loop tick (see HeartbeatCounter)
     void feed() override { heartbeat_.feed(now_ms()); }
 
-    // HOST_CMD fields from the controller: mode (MODE_JOYSTICK / MODE_AUTONOMOUS), operator power request, software
-    // e-stop and its "stood" flag.
-    void set_host_state(uint8_t mode, bool power_req, bool soft_estop, bool stood) override;
+    // HOST_CMD fields from the controller: mode (MODE_JOYSTICK / MODE_AUTONOMOUS) and the motor power request.
+    void set_host_state(uint8_t mode, bool power_req) override;
 
     // Rising edge of CMD_TOF_CAL: the ESP32 takes the current ToF frame as the floor baseline.
     void request_tof_cal() override;
@@ -128,10 +126,6 @@ private:
     uint8_t mode_{MODE_JOYSTICK};
 
     bool power_req_{false};
-
-    bool soft_estop_{false};
-
-    bool stood_{false};
 
     FlagPulse tof_cal_;
 

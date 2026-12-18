@@ -1,4 +1,4 @@
-// arti_h1_controller node: the ARTI-H1 robot class (robot/robots/arti_h1, ONNX policies, state machine, fault hold,
+// arti_h1_controller node: the ARTI-H1 robot class (robot/robots/arti_h1, ONNX policies, state machine, stops,
 // safety reactions) on the hardware nodes, plus the thin I3 interface to the gateway / behaviour side.
 //
 // The control loop runs in this node's own thread on a steady clock at policy.control_dt (olaf: 50 Hz):
@@ -313,7 +313,7 @@ private:
                            : s.protective_stop ? humanoid_interfaces::msg::RobotStatus::STOP_PROTECTIVE
                                                : humanoid_interfaces::msg::RobotStatus::STOP_NONE;
             m.switching = s.switching;
-            m.fallen = false;   // a fall ends the control loop (damped, process ends)
+            m.fallen = s.fallen;   // with a safety link a fall is a latched emergency stop (without one the loop ends)
             m.pose_settled = s.pose_settled;
             {
                 std::lock_guard<std::mutex> lock(arbiter_mutex_);

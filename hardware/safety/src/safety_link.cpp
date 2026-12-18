@@ -48,7 +48,6 @@ safety::safety_link_config_t safety::load_safety_link_config(const std::string& 
     read_key(root, "rearm_hold_ms", c.rearm_hold_ms);
     read_key(root, "tof_cal_hold_ms", c.tof_cal_hold_ms);
     read_key(root, "tof_cal_pulse_ms", c.tof_cal_pulse_ms);
-    read_key(root, "stood_joint_tolerance", c.stood_joint_tolerance);
     read_key(root, "motor_power_timeout", c.motor_power_timeout);
     if (c.device.empty()) throw std::runtime_error("[SafetyLink] " + file + ": 'device' is empty.");
     if (c.cmd_rate_hz < 20.0 || c.cmd_rate_hz > 200.0) {
@@ -92,12 +91,10 @@ void safety::SafetyLink::stop() {
     if (thread_.joinable()) thread_.join();
 }
 
-void safety::SafetyLink::set_host_state(uint8_t mode, bool power_req, bool soft_estop, bool stood) {
+void safety::SafetyLink::set_host_state(uint8_t mode, bool power_req) {
     std::lock_guard<std::mutex> lock(mutex_);
     mode_ = mode;
     power_req_ = power_req;
-    soft_estop_ = soft_estop;
-    stood_ = stood;
 }
 
 void safety::SafetyLink::request_tof_cal() {
@@ -196,7 +193,7 @@ void safety::SafetyLink::send_cmd(int64_t now) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         c.mode = mode_;
-        c.flags = host_flags(compatible_, power_req_ && !closing_.load(), soft_estop_, stood_, tof_cal_.active(now));
+        c.flags = host_flags(compatible_, power_req_ && !closing_.load(), tof_cal_.active(now));
         c.rearm_seq = rearm_.seq();
     }
     uint8_t payload[HOST_CMD_LEN];

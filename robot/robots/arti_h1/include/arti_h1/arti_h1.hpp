@@ -2,7 +2,7 @@
 #define ARTI_H1_ARTI_H1_HPP_
 
 // ARTI-H1 robot class. Sources by role (robot/robots/arti_h1/src): arti_h1.cpp construction, observation.cpp state
-// estimate and observation, mode.cpp state machine / I3 mode / fault hold / control step, servo.cpp action
+// estimate and observation, mode.cpp state machine / I3 mode / stops / control step, servo.cpp action
 // post-processing, safety.cpp ESP32 safety link, homing.cpp start-up and limp check, logging.cpp CSV logs and
 // printouts. The pure Olaf numerics are in arti_h1/olaf_math.hpp (host parity test).
 
@@ -91,6 +91,15 @@ public:
     //   safety_stop()           clears the power request (the ESP32 opens the contactor) and closes the port
     // From wait_for_motor_power() on, power off / link lost is a latched emergency stop for the rest of the run.
     // Without a link every call is a no-op and wait_for_motor_power() returns true at once.
+    //
+    // Stops (control(), safety_service()). Every stop is one of two kinds:
+    //   protective stop: motor power stays on, the robot stands still, it ends by itself when the cause is gone (no
+    //     task resumes). Causes: IMU lost (pose hold, see below), joystick lost (zero command, the STAND policy runs;
+    //     pad input again only from neutral), ToF near / ToF fault / no ToF floor baseline (ESP32 stop flags).
+    //   emergency stop: latched; the power request is cleared, so the ESP32 opens the contactor; zero motor commands.
+    //     Causes: fall (tilt > max_tilt), motor link lost, safety link lost, motor power off. Ends only through the
+    //     operator re-arm (then restart the controller). Without a safety link a fall or a motor link loss damps the
+    //     joints and ends the controller instead (safe_stop).
     void safety_start();
 
     bool wait_for_motor_power(const std::function<bool()>& keep_running);
@@ -103,10 +112,10 @@ public:
     // I3 (ROS 2 controller node): autonomous mode, olaf policies only. Off unless enable_autonomous_mode(true)
     // (parameter i3.enable); then nothing below changes the pad behaviour.
     //   START on the pad toggles joystick <-> autonomous mode, only in stand-neutral: STAND policy running, no switch
-    //   pending, sticks released, no fault hold and no emergency stop (else the press is refused with a message).
+    //   pending, sticks released, no IMU hold and no emergency stop (else the press is refused with a message).
     //   In autonomous mode the external command (set_external_command, from the node's arbiter) replaces the pad's
     //   sticks and cross / circle; the safety reactions (protective stop, emergency stop) are the same.
-    //   The physical pad always wins: any stick past pad_threshold or any button other than START, a lost pad, a fault
+    //   The physical pad always wins: any stick past pad_threshold or any button other than START, a lost pad, an IMU
     //   hold or an emergency stop returns to joystick mode at once (and a walking robot then stands at the next
     //   touchdown, as after circle).
     static constexpr uint8_t kPolicyWalk = 1;    // humanoid_interfaces JoyCommand REQUEST_WALK
@@ -124,8 +133,9 @@ public:
         bool autonomous{false};
         uint8_t policy{kPolicyStand};    // running policy
         bool switching{false};           // STAND requested, waiting for the touchdown
-        bool estop{false};               // latched emergency stop (safety link)
-        bool protective_stop{false};     // ToF protective stop cause present, or the fault hold
+        bool estop{false};               // latched emergency stop
+        bool protective_stop{false};     // a protective-stop cause is present (ToF, IMU hold, joystick lost)
+        bool fallen{false};              // the emergency stop came from a fall
         bool pose_settled{false};        // STAND: the trunk command reached its target
         std::array<double, 3> cmd{};     // walk command being executed (vx, vy, wz)
         std::array<double, 3> meas{};    // estimated pelvis velocity (x, y, pelvis frame) and yaw rate
@@ -213,6 +223,10 @@ private:
 
     double imu_stale_time_{0.2};              // s: stop when the IMU gyro / accelerometer samples stop changing this long
 
+    double imu_recover_time_{1.0};            // s: the IMU must be fresh this long before the IMU hold ends
+
+    std::chrono::steady_clock::time_point imu_stale_seen_{};   // last control() that saw imu_stale_
+
     std::array<double, 6> imu_last_sample_{};
 
     std::chrono::steady_clock::time_point imu_sample_time_{};
@@ -266,35 +280,39 @@ private:
     // open the runtime log (or the IMU test log) named by the robot yaml log_file and write its CSV header
     void open_logs(const std::string& config_file, bool sensors_only, bool model_override);
 
-    // Fault hold (11-13, user): an IMU stop (no new samples for imu_stale_time), a motor link fault (MotorManager
-    // comm_fault) or a lost joystick no longer damps the joints and exits. The policy stops, every joint is held by
-    // the policy kp / kd at the last joint target, which then moves to the default stance over fault_settle_time
-    // (policy.fault_settle_time, s; 0 = freeze exactly where it was), and the program keeps running and
-    // logging (CSV column 'fault') until Ctrl+C. The hold is latched: a fault that clears is reported but the policy
-    // does not restart. A fall (tilt > max_tilt) still damps the joints and exits.
-    // 16 / 32: ESP32 safety link emergency stop (latched) / ToF protective stop cause present (log only, not a hold)
+    // IMU hold (protective stop): an IMU stop (no new samples for imu_stale_time) stops the policy; every joint is
+    // held by the policy kp / kd at the last joint target, which then moves to the default stance over
+    // fault_settle_time (policy.fault_settle_time, s; 0 = freeze exactly where it was). Once the IMU has been fresh
+    // for imu_recover_time (policy.imu_recover_time, s) the hold ends by itself: STAND policy, reset like a policy
+    // switch (imu_hold_release). CSV column 'fault' logs the bits below.
+    // 16 / 32: emergency stop (latched) / ToF protective stop cause present
     enum FaultBits : int { FAULT_IMU = 1, FAULT_MOTOR_COMM = 2, FAULT_JOY = 4, FAULT_HOLDING = 8,
                            FAULT_SAFETY_ESTOP = 16, FAULT_SAFETY_PROTECTIVE = 32 };
     int fault_status() const;
     void report_faults(int status);
     void hold_control();
+    void imu_hold_release();
     int fault_{0};                                   // last fault_status() | FAULT_HOLDING while holding
     bool holding_{false};
     std::array<double, 12> hold_from_{};             // policy order: joint target when the hold started
     std::chrono::steady_clock::time_point hold_start_{};
     double fault_settle_time_{1.0};
-    // policy.joy_loss_hold (default false): a lost joystick only logs a FAULT and the policy keeps running
-    // on the zero command (stands, walks again once the pad is back); true = hold the pose like an IMU / motor fault.
-    // 11-13: the DualSense dropped every ~10 s over Bluetooth and the latched hold made every run unusable.
-    bool joy_loss_hold_{false};
+    // Joystick lost (protective stop): the pad reads as released, so the policy runs on the zero command and stands.
+    // When the pad is back its input counts only after the sticks are inside stick_deadzone and cross / circle /
+    // START are released (11-13: the DualSense dropped every ~10 s over Bluetooth, so no pose hold here).
+    bool joy_wait_neutral_{false};
+    bool fallen_{false};
 
-    // Damping only (kp 0) on every joint, then throw: used when the robot falls.
+    // Emergency stop (fall, motor link lost): safety_enter_estop() with a safety link; without one safe_stop().
+    void emergency_stop(const std::string& reason);
+
+    // Damping only (kp 0) on every joint, then throw: an emergency stop without a safety link.
     [[noreturn]] void safe_stop(const std::string& reason);
 
     // ---------------------------------------------------------------------------------------------------------------
     // ESP32 safety link (see safety_start()). safety_service() runs once per main-thread tick (observation(), the
-    // start-up loops): it feeds the heartbeat, sends the host state (power request, software e-stop = the fault hold,
-    // stood), reads the operator combos and applies the ESP_STATUS reactions:
+    // start-up loops): it feeds the heartbeat, sends the host state (mode, power request), reads the operator combos
+    // and applies the ESP_STATUS reactions:
     //   power off / coil 0 / link lost (> status_timeout_ms) after motor power was confirmed -> latched emergency stop:
     //     the policy and the servo stop, every joint gets a zero command (kp 0, kd 0), the mode buttons are ignored and
     //     the power request stays off for the rest of the run (restart the controller after the operator re-arms)
@@ -320,7 +338,6 @@ private:
     void safety_service();
     void safety_service_or_throw();     // start-up loops: an emergency stop aborts the start-up
     void safety_enter_estop(const char* reason);
-    bool safety_stood() const;
     void safety_print_status(const char* prefix) const;
     int safety_fault_bits() const;
 

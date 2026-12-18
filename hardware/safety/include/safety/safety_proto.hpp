@@ -24,7 +24,6 @@ using ::TRIP_HB_TIMEOUT;
 using ::TRIP_HOST_OFF;
 using ::TRIP_CHAIN_OPEN;
 using ::TRIP_ARM_FAIL;
-using ::TRIP_SOFT_ESTOP;
 using ::TRIP_FAULT;
 using ::FAULT_WELD;
 using ::FAULT_ADC;
@@ -53,7 +52,6 @@ inline const char* trip_reason_name(uint8_t r) {
     case TRIP_HOST_OFF: return "host cleared the power request";
     case TRIP_CHAIN_OPEN: return "e-stop chain open";
     case TRIP_ARM_FAIL: return "motor voltage never came up";
-    case TRIP_SOFT_ESTOP: return "software e-stop: no stand in time";
     case TRIP_FAULT: return "latched fault";
     default: return "unknown";
     }

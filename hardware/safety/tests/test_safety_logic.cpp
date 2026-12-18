@@ -164,13 +164,11 @@ void test_rearm_combo_to_seq() {
 }
 
 void test_host_flags() {
-    CHECK_EQ(host_flags(true, true, false, false, false), CMD_POWER_REQ);
-    CHECK_EQ(host_flags(false, true, false, false, false), 0);                 // never over an incompatible link
-    CHECK_EQ(host_flags(true, false, false, false, false), 0);
-    CHECK_EQ(host_flags(true, true, true, false, false), CMD_POWER_REQ | CMD_SOFT_ESTOP);
-    CHECK_EQ(host_flags(true, true, true, true, false), CMD_POWER_REQ | CMD_SOFT_ESTOP | CMD_STOOD);
-    CHECK_EQ(host_flags(true, true, false, true, false), CMD_POWER_REQ);      // STOOD only during a soft e-stop
-    CHECK_EQ(host_flags(true, false, false, false, true), CMD_TOF_CAL);
+    CHECK_EQ(host_flags(true, true, false), CMD_POWER_REQ);
+    CHECK_EQ(host_flags(false, true, false), 0);                 // never over an incompatible link
+    CHECK_EQ(host_flags(true, false, false), 0);
+    CHECK_EQ(host_flags(true, false, true), CMD_TOF_CAL);
+    CHECK_EQ(host_flags(true, true, true), CMD_POWER_REQ | CMD_TOF_CAL);
 }
 
 void test_link_health() {

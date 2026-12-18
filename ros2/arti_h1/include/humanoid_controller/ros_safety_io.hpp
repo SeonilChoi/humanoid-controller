@@ -39,7 +39,7 @@ public:
 
     void feed() override;
 
-    void set_host_state(uint8_t mode, bool power_req, bool soft_estop, bool stood) override;
+    void set_host_state(uint8_t mode, bool power_req) override;
 
     void request_tof_cal() override;
 

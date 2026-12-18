@@ -11,5 +11,4 @@ loop_timeout_ms: 60            # the HOST_CMD counter stops when the main loop h
 rearm_hold_ms: 1000            # re-arm: hold L1 + R1 + triangle (F710: LB + RB + Y)
 tof_cal_hold_ms: 1000          # ToF floor calibration: hold L1 + R1 + square (F710: LB + RB + X), standing only
 tof_cal_pulse_ms: 200          # CMD_TOF_CAL stays set this long per request
-stood_joint_tolerance: 0.1     # rad: software e-stop "stood" = every joint this close to the hold target
 motor_power_timeout: 10.0      # s: after the ESP32 reports ARMED the motors must answer within this

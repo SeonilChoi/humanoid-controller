@@ -144,7 +144,7 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
     if (policy["imu_attitude_gain"]) imu_attitude_gain_ = policy["imu_attitude_gain"].as<double>();
     if (policy["imu_stale_time"]) imu_stale_time_ = policy["imu_stale_time"].as<double>();
     if (policy["fault_settle_time"]) fault_settle_time_ = policy["fault_settle_time"].as<double>();
-    if (policy["joy_loss_hold"]) joy_loss_hold_ = policy["joy_loss_hold"].as<bool>();
+    if (policy["imu_recover_time"]) imu_recover_time_ = policy["imu_recover_time"].as<double>();
     if (policy["stick_deadzone"]) stick_deadzone_ = policy["stick_deadzone"].as<double>();
 
     // ESP32 safety link from the caller (the safety_link node); none = no safety link. Not used in the IMU test:

@@ -74,7 +74,7 @@ policy:
   imu_attitude_gain: 0.5
   imu_stale_time: 0.2
   fault_settle_time: 1.0
-  joy_loss_hold: false
+  imu_recover_time: 1.0
   stick_deadzone: 0.1
   default_pose: [0.0, 0.0, 0.0, 0.0, 0.33555, 0.33555, -0.67109, -0.67109, -0.33555, -0.33554, 0.0, 0.0]
 

@@ -80,7 +80,7 @@ Key check: `./examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml`. Dual
 | Path frame, clock, g | `olaf_advance` → `olaf::advance`, `olaf_reset_path`, `olaf_project_walk` → `olaf::project_walk` | `_pre_physics_step`, `_step_path`, `_walk_blend` |
 | Policy switch | `olaf_update_command` (cross / circle, I3, stand request), `olaf_switch_reset` (`src/mode.cpp`) | `_reset_idx` (reset_stand_pose / switch bank) |
 | Runtime chain | `olaf_servo_loop` (`src/servo.cpp`, 600 Hz thread) → `olaf::servo_tick`: first-order hold → slew 5.24 rad/s → first-order low-pass | `_apply_action` per physics step |
-| Faults | `control()` (`src/mode.cpp`): tilt > `max_tilt` damps and exits; IMU / motor link / (joystick) faults hold the pose | — |
+| Stops | `control()` (`src/mode.cpp`): tilt > `max_tilt` or motor link lost = emergency stop (power cut; no safety link: damp and exit); IMU lost holds the pose until the IMU is back; joystick lost stands | — |
 
 Observation layout (policy joint order): [0:3] pelvis position in the path frame (x, y, height), [3:9] pelvis
 orientation relative to the path frame (first two rotation-matrix columns, row-major), [9:12] pelvis-frame linear
@@ -176,8 +176,9 @@ Motor homing and joint zero (−20/40/−20 deg) are in `motor.yaml`; do not cha
 - Watch for: standing tremor (8-10 Hz shaking); in-place rotation with sticks released; behaviour right after a turn
   ends and right after WALK → STAND.
 - Faults print `[ArtiH1] t=... s FAULT: ...`; the CSV `fault` column has bits 1 IMU, 2 motor link, 4 joystick,
-  8 holding. A fall (tilt > `max_tilt` 0.7 rad) damps the joints and ends the launch. On 11-20 all 8 Unitree motors went stale at
-  71 s at once (bus / power); the hold worked.
+  8 IMU hold, 16 emergency stop, 32 ToF protective stop. A fall (tilt > `max_tilt` 0.7 rad) or a motor link loss is an
+  emergency stop (without a safety link: damped, the launch ends). On 11-20 all 8 Unitree motors went stale at 71 s at
+  once (bus / power); the pose hold of that time worked, now that is an emergency stop.
 - Logs: the run writes `arti_h1_olaf_run_<timestamp>.csv` with `t, phase, obs_0..79, q_des_*, action_*,
   pos_/vel_/tau_/temp_<joint>, imu_q*, imu_g*, imu_a*, fault, olaf_walk, est_x..est_vz, path_x/y/psi, contact_l/r,
   g0..g3` (g0..g2 = path vx, vy, wz while walking). Analyse with the real-log metrics in `humanoid_sim/CLAUDE.md`

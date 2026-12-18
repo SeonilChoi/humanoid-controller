@@ -28,8 +28,6 @@ void RosSafetyIO::stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!started_) return;
     host_.power_req = false;
-    host_.soft_estop = false;
-    host_.stood = false;
     for (int i = 0; i < 3; ++i) publish();   // tick not advanced: the counter stops as well
     started_ = false;
 }
@@ -39,12 +37,10 @@ void RosSafetyIO::feed() {
     ++host_.tick;
 }
 
-void RosSafetyIO::set_host_state(uint8_t mode, bool power_req, bool soft_estop, bool stood) {
+void RosSafetyIO::set_host_state(uint8_t mode, bool power_req) {
     std::lock_guard<std::mutex> lock(mutex_);
     host_.mode = mode;
     host_.power_req = power_req;
-    host_.soft_estop = soft_estop;
-    host_.stood = stood;
     if (started_) publish();
 }
 

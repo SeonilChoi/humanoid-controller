@@ -1,4 +1,4 @@
-// ArtiH1: state machine: WALK / STAND switching, I3 autonomous mode, fault hold, emergency-stop zero command, control step
+// ArtiH1: state machine: WALK / STAND switching, I3 autonomous mode, protective / emergency stops, control step
 
 #include <algorithm>
 #include <array>
@@ -42,15 +42,29 @@ void robot::ArtiH1::olaf_switch_reset(const MotorStatus& motor_status) {
 void robot::ArtiH1::olaf_update_command(const motor_interface::motor_state_t* motor_status) {
     joy_interface::joy_data_t joy_data{};
     joy_io_->read(joy_data);
+    // joystick lost = protective stop: the pad reads as released (zero command, the policy stands). When it is back,
+    // its input counts only from neutral: sticks inside the deadzone, cross / circle / START released.
+    const bool joy_connected = joy_io_->connected();
+    if (!joy_connected) {
+        joy_wait_neutral_ = true;
+    } else if (joy_wait_neutral_) {
+        const auto rest = [this](double v) { return std::abs(v) <= stick_deadzone_; };
+        if (rest(joy_data.stick_lx) && rest(joy_data.stick_ly) && rest(joy_data.stick_rx) && rest(joy_data.stick_ry) &&
+            !joy_data.cross && !joy_data.circle && !joy_data.start) {
+            joy_wait_neutral_ = false;
+            std::cout << "[ArtiH1] joystick back at neutral: pad input accepted" << std::endl;
+        }
+    }
+    if (joy_wait_neutral_) joy_data = joy_interface::joy_data_t{};
     // I3 autonomous mode (off unless enabled): the external command replaces the sticks and cross / circle
-    const bool external = olaf_update_mode(joy_data, joy_io_->connected());
+    const bool external = olaf_update_mode(joy_data, joy_connected && !joy_wait_neutral_);
     const bool new_external = external && external_.revision != external_revision_done_;
     if (external) external_revision_done_ = external_.revision;
     // policy switch on the pad (paper: the Animation Engine switches policies): cross = walk, circle = stand.
     // The WALK policy steps in place at zero stick. A switch resets the action history / servo like the env reset.
-    // Safety link: an emergency stop ignores both mode buttons; a ToF protective stop ends walking (STAND at the
+    // An emergency stop or the IMU hold ignores both mode buttons; a ToF protective stop ends walking (STAND at the
     // next touchdown, below) and refuses WALK while its cause is present. Nothing happens while standing.
-    if (safety_protective_stop_ && olaf_walking_ && !olaf_stand_request_) {
+    if (safety_protective_stop_ && olaf_walking_ && !olaf_stand_request_ && !holding_) {
         olaf_stand_request_ = true;
         olaf_stand_request_time_ = 0.0;
         std::cout << "[ArtiH1] olaf: protective stop (ESP32 ToF), STAND at the next touchdown" << std::endl;
@@ -60,10 +74,10 @@ void robot::ArtiH1::olaf_update_command(const motor_interface::motor_state_t* mo
     const bool circle_edge = external ? (new_external && external_.policy == kPolicyStand)
                                       : (joy_data.circle && !olaf_prev_circle_);
     const uint32_t request_seq = external ? external_.command_seq : 0;
-    if (cross_edge && !olaf_walking_ && !safety_estop_ && safety_block_walk_) {
+    if (cross_edge && !olaf_walking_ && !safety_estop_ && !holding_ && safety_block_walk_) {
         std::cout << "[ArtiH1] olaf: WALK refused, ESP32 protective stop cause present (ToF)" << std::endl;
     }
-    if (safety_estop_) {
+    if (safety_estop_ || holding_) {
         // mode buttons ignored; the policy does not run (control())
     } else if (cross_edge && !olaf_walking_ && !safety_block_walk_) {
         olaf_walking_ = true;
@@ -181,13 +195,11 @@ void robot::ArtiH1::report_faults(int status) {
                      : std::chrono::duration<double>(std::chrono::steady_clock::now() - log_start_).count();
     const auto say = [&](int bit, const char* what) {
         if ((status & bit) && !(previous & bit)) std::cerr << "[ArtiH1] t=" << t << " s FAULT: " << what << std::endl;
-        if (!(status & bit) && (previous & bit)) std::cerr << "[ArtiH1] t=" << t << " s cleared: " << what
-                                                           << (holding_ ? " (still holding, restart to walk again)" : "")
-                                                           << std::endl;
+        if (!(status & bit) && (previous & bit)) std::cerr << "[ArtiH1] t=" << t << " s cleared: " << what << std::endl;
     };
     say(FAULT_IMU, "IMU samples stopped changing (MTi-3 disconnected?)");
     say(FAULT_MOTOR_COMM, "motor link (see the [MotorManager] / [UnitreeMaster] messages)");
-    say(FAULT_JOY, joy_loss_hold_ ? "joystick lost" : "joystick lost (zero command: the policy stands until the pad is back)");
+    say(FAULT_JOY, "joystick lost (protective stop: zero command, the policy stands; pad input again from neutral)");
     if (log_file_ != nullptr) std::fflush(log_file_);
 }
 
@@ -205,26 +217,65 @@ void robot::ArtiH1::hold_control() {
     if (log_file_ != nullptr) write_log_row();
 }
 
+void robot::ArtiH1::imu_hold_release() {
+    // like a switch to STAND (env reset): a(t) history and servo from the measured pose; the state estimate and the
+    // own attitude filter restart from the IMU, since they ran on the frozen samples during the hold. No task resumes:
+    // the I3 mode already went back to joystick when the hold started.
+    const bool was_walking = olaf_walking_;
+    holding_ = false;
+    olaf_walking_ = false;
+    olaf_stand_request_ = false;
+    olaf_stand_switch_ = true;   // g = the current stick target (olaf_update_command)
+    attitude_initialized_ = false;
+    olaf_est_init_ = false;
+    olaf_est_steps_ = 0;
+    olaf_switch_reset(last_motor_status_);
+    if (olaf_servo_run_) {
+        std::lock_guard<std::mutex> lock(olaf_servo_mutex_);
+        olaf_servo_walking_ = false;
+        olaf_servo_active_ = true;   // the servo holds the measured pose until the next q_des
+    }
+    if (was_walking) {
+        ++policy_switches_;
+        switch_command_seq_ = 0;
+    }
+    std::cerr << "[ArtiH1] IMU fresh for " << imu_recover_time_ << " s: protective stop released, STAND policy"
+              << std::endl;
+}
+
+void robot::ArtiH1::emergency_stop(const std::string& reason) {
+    if (!safety_link_) safe_stop(reason + "; no safety link: joints damped, controller stopped.");
+    safety_enter_estop(reason.c_str());
+}
+
 void robot::ArtiH1::control() {
-    // ESP32 safety link emergency stop (latched): motor power is assumed off, so no policy and no hold may command the
-    // motors as if powered. Zero command (kp 0, kd 0) on every joint; keep running and logging until Ctrl+C.
+    const int status = fault_status();
+    report_faults(status);
+    // emergency stop causes: a fall (real cos(tilt) of the pelvis) and a lost motor link
+    if (!safety_estop_) {
+        if (!observation_.empty() && true_tilt_cos_ < std::cos(max_tilt_)) {
+            fallen_ = true;
+            emergency_stop("pelvis tilt " +
+                           std::to_string(std::acos(std::clamp(true_tilt_cos_, -1.0, 1.0)) * 180.0 / PI) +
+                           " deg > max_tilt: fallen");
+        } else if (status & FAULT_MOTOR_COMM) {
+            emergency_stop("motor link lost");
+        }
+    }
+    // emergency stop (latched): motor power is off or being cut, so no policy and no hold may command the motors as
+    // if powered. Zero command (kp 0, kd 0) on every joint; keep running and logging until Ctrl+C.
     if (safety_estop_) {
         for (std::size_t i = 0; i < NUM_JOINTS; ++i) motor_command_[i] = motor_interface::motor_command_t{};
         motor_io_->write(motor_command_);
-        fault_ = fault_status() | (holding_ ? FAULT_HOLDING : 0) | safety_fault_bits();
+        fault_ = status | (holding_ ? FAULT_HOLDING : 0) | safety_fault_bits();
         if (log_file_ != nullptr) write_log_row();
         return;
     }
-    // real cos(tilt) of the pelvis; a fallen robot is only damped
-    if (!observation_.empty() && true_tilt_cos_ < std::cos(max_tilt_)) {
-        safe_stop("Pelvis tilt " + std::to_string(std::acos(std::clamp(true_tilt_cos_, -1.0, 1.0)) * 180.0 / PI) +
-                  " deg > max_tilt: fallen, joints damped.");
-    }
-    // IMU / motor link / joystick fault: stop the policy and hold the pose, keep running and logging
-    const int status = fault_status();
-    report_faults(status);
-    const int hold_mask = FAULT_IMU | FAULT_MOTOR_COMM | (joy_loss_hold_ ? FAULT_JOY : 0);
-    if ((status & hold_mask) != 0 && !holding_) {
+    // IMU lost = protective stop: stop the policy and hold the pose (power on), keep running and logging; the hold
+    // ends by itself once the IMU has been fresh for imu_recover_time
+    const auto now = std::chrono::steady_clock::now();
+    if (imu_stale_) imu_stale_seen_ = now;
+    if (imu_stale_ && !holding_) {
         holding_ = true;
         hold_from_ = q_target_;
         if (olaf_obs_ && olaf_servo_run_) {
@@ -234,13 +285,17 @@ void robot::ArtiH1::control() {
             olaf_servo_active_ = false;
             hold_from_ = olaf_q_filt_;
         }
-        hold_start_ = std::chrono::steady_clock::now();
-        std::cerr << "[ArtiH1] policy stopped, holding the pose (settle to the default stance over "
-                  << fault_settle_time_ << " s). Ctrl+C to exit." << std::endl;
+        hold_start_ = now;
+        std::cerr << "[ArtiH1] protective stop (IMU lost): policy stopped, holding the pose (settle to the default"
+                  << " stance over " << fault_settle_time_ << " s); STAND again once the IMU is fresh for "
+                  << imu_recover_time_ << " s." << std::endl;
     }
     fault_ = status | (holding_ ? FAULT_HOLDING : 0) | safety_fault_bits();
     if (holding_) {
         hold_control();
+        if (!imu_stale_ && std::chrono::duration<double>(now - imu_stale_seen_).count() >= imu_recover_time_) {
+            imu_hold_release();
+        }
         return;
     }
     if (!observation_.empty()) {
@@ -313,7 +368,7 @@ bool robot::ArtiH1::olaf_update_mode(const joy_interface::joy_data_t& joy, bool 
         if (safety_estop_) {
             leave("emergency stop");
         } else if (holding_) {
-            leave("fault hold");
+            leave("IMU hold");
         } else if (!joy_ok) {
             leave("pad lost");
         } else if (pad_active) {
@@ -327,7 +382,7 @@ bool robot::ArtiH1::olaf_update_mode(const joy_interface::joy_data_t& joy, bool 
     if (start_edge) {
         const bool stand_neutral = !olaf_walking_ && !olaf_stand_request_ && sticks_neutral;
         if (safety_estop_ || holding_) {
-            std::cout << "[ArtiH1] autonomous mode refused: emergency stop or fault hold" << std::endl;
+            std::cout << "[ArtiH1] autonomous mode refused: emergency stop or IMU hold" << std::endl;
         } else if (!stand_neutral) {
             std::cout << "[ArtiH1] autonomous mode refused: stand still with the sticks released first" << std::endl;
         } else {
@@ -345,7 +400,8 @@ robot::ArtiH1::Status robot::ArtiH1::status() const {
     s.policy = olaf_walking_ ? kPolicyWalk : kPolicyStand;
     s.switching = olaf_stand_request_;
     s.estop = safety_estop_;
-    s.protective_stop = safety_protective_stop_ || safety_block_walk_ || holding_;
+    s.protective_stop = safety_protective_stop_ || safety_block_walk_ || holding_ || joy_wait_neutral_;
+    s.fallen = fallen_;
     double err = 0.0;
     for (std::size_t i = 0; i < 4; ++i) err = std::max(err, std::abs(olaf_g_[i] - olaf_g_target_[i]));
     s.pose_settled = !olaf_walking_ && !olaf_stand_request_ && err < 0.01;

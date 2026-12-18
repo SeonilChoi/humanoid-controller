@@ -63,7 +63,7 @@ private:
         fresh_ = true;
         if (first || m.tick != last_tick_) link_->feed();   // one feed per controller tick
         last_tick_ = m.tick;
-        link_->set_host_state(m.mode, m.power_req, m.soft_estop, m.stood);
+        link_->set_host_state(m.mode, m.power_req);
         last_mode_ = m.mode;
         if (first) {
             // a (re)started controller: take its counters as they are, act on changes only
@@ -91,7 +91,7 @@ private:
     void on_timer() {
         if (fresh_ && Clock::now() - host_time_ > host_state_timeout_) {
             fresh_ = false;
-            link_->set_host_state(last_mode_, false, false, false);   // no power request without a live controller
+            link_->set_host_state(last_mode_, false);   // no power request without a live controller
             RCLCPP_WARN(get_logger(), "controller host state stopped: power request off");
         }
         const safety::LinkView v = link_->view();

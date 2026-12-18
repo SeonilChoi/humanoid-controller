@@ -8,7 +8,7 @@ nodes, examples) are described in the top-level `README.md`.
 | `robot/robots/arti_h1/include/arti_h1/arti_h1.hpp` | the robot class `robot::ArtiH1` |
 | `robot/robots/arti_h1/include/arti_h1/olaf_math.hpp` | pure Olaf numerics: observation vector, path frame / clock step, walk command projection, servo chain (host-tested) |
 | `robot/robots/arti_h1/include/arti_h1/olaf_inekf.hpp` | contact-aided invariant EKF |
-| `robot/robots/arti_h1/src/` | `arti_h1.cpp` construction, `observation.cpp` attitude / estimate / observation, `mode.cpp` WALK / STAND switching, I3 mode, fault hold, control step, `servo.cpp` action post-processing (servo thread), `safety.cpp` ESP32 safety link, `homing.cpp` start-up and limp check, `logging.cpp` CSV logs and printouts |
+| `robot/robots/arti_h1/src/` | `arti_h1.cpp` construction, `observation.cpp` attitude / estimate / observation, `mode.cpp` WALK / STAND switching, I3 mode, stops, control step, `servo.cpp` action post-processing (servo thread), `safety.cpp` ESP32 safety link, `homing.cpp` start-up and limp check, `logging.cpp` CSV logs and printouts |
 | `robot/robots/arti_h1/tests/` | Olaf parity test against the training env (below) |
 | `robot/robots/arti_h1/dependencies.cmake` | `find_package(humanoid_interfaces)` at the top level (safety frame codec) |
 | `ros2/arti_h1/` | controller node, safety-link node, ROS `SafetyIO`, `interfaces.cmake` / `nodes.cmake`, `launch/arti_h1.launch.py` |
@@ -50,16 +50,23 @@ ros2 launch humanoid_controller arti_h1.launch.py imu_test_only:=true          #
 | - | `start_delay` | s between homing and the policy (10) |
 | `i3:=true` | `i3.enable` | autonomous mode, below |
 
-**On a fault** (11-13): an IMU stop (no new MTi samples for `policy.imu_stale_time`), a motor link fault (a Unitree
-motor missing 5 replies in a row, or a serial write / timeout error) or, with `policy.joy_loss_hold: true`, a lost
-joystick does not damp the joints and exit. Instead the policy stops, every joint holds its last target with the
-policy kp / kd and moves to the default stance over `policy.fault_settle_time` (1 s; 0 = freeze where it was), and the
-controller keeps running and logging. By default (`joy_loss_hold: false`) a lost joystick is only logged: the policy
-keeps running on the zero command (stands) and walks again once the pad reconnects. The terminal prints
-`[ArtiH1] t=... s FAULT: ...` (and `cleared: ...` if it comes back; the hold stays, restart to walk again); the CSV
-column `fault` has the bits 1 IMU, 2 motor link, 4 joystick, 8 holding. What to do: support the robot, read the FAULT
-line, then `Ctrl+C` (the log is flushed) and fix the cause before restarting. A fall (tilt > `policy.max_tilt`) still
-damps the joints and ends the launch, and a link fault during homing still aborts homing.
+**Stops.** Every stop is a protective stop or an emergency stop.
+
+- Protective stop (motor power stays on, the robot stands still, it ends by itself):
+  - IMU lost (no new MTi samples for `policy.imu_stale_time`): the policy stops, every joint holds its last target with
+    the policy kp / kd and moves to the default stance over `policy.fault_settle_time` (1 s; 0 = freeze where it was).
+    Once the IMU is fresh again for `policy.imu_recover_time` (1 s) the STAND policy starts, reset like a policy switch.
+  - Joystick lost: the pad reads as released, so the policy stands on the zero command. When the pad is back its input
+    counts only after the sticks are inside `policy.stick_deadzone` and cross / circle / START are released.
+  - ToF near, ToF fault (autonomous mode), no ToF floor baseline: from the ESP32 (WALK ends at the next touchdown).
+- Emergency stop (latched; the power request is cleared, so the ESP32 opens the motor contactor; zero motor commands):
+  a fall (tilt > `policy.max_tilt`), a motor link loss (a Unitree motor missing 5 replies in a row, or a serial write /
+  timeout error), safety link lost, motor power off. Only the operator re-arm ends it; then restart the controller.
+  Without a safety link a fall or a motor link loss damps the joints and ends the launch instead.
+
+The terminal prints `[ArtiH1] t=... s FAULT: ...` and `cleared: ...`; the CSV column `fault` has the bits 1 IMU, 2 motor
+link, 4 joystick, 8 IMU hold, 16 emergency stop, 32 ToF protective stop. A link fault during homing still aborts
+homing.
 
 **Home-offset check on the jig** (`no_torque:=true`): the robot homes as usual (keep it in the air), then **every leg
 motor goes limp** (kp 0, damping only; no policy). **Support the robot**, put it on the jig so that every joint sits at
@@ -109,7 +116,7 @@ and publishes `/humanoid/robot_status` (every control tick), `/humanoid/policy_s
 `/humanoid/robot_heartbeat` (10 Hz). It starts in joystick mode and gateway commands do nothing. With `i3:=true`,
 START on the pad while standing with the sticks released switches to autonomous mode: accepted commands (fresh
 gateway heartbeat, request WALK / STAND / NONE, `valid_for` > 0) then replace the sticks and cross / circle. Any pad
-input, a lost pad, a fault hold or an emergency stop returns to joystick mode at once (a walking robot then stands at
+input, a lost pad, an IMU hold or an emergency stop returns to joystick mode at once (a walking robot then stands at
 the next touchdown).
 
 ## Hardware notes

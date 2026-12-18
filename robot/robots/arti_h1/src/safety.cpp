@@ -115,13 +115,10 @@ void robot::ArtiH1::safety_service() {
     safety_view_ = safety_link_->view();
     safety_healthy_ = safety_link_->healthy(safety_view_);
 
-    // HOST_CMD mode: autonomous while the I3 external command drives the robot (olaf_update_mode), else joystick
+    // HOST_CMD mode: autonomous while the I3 external command drives the robot (olaf_update_mode), else joystick.
+    // Power request: on until the emergency-stop latch (then the ESP32 opens the contactor, TRIP_HOST_OFF).
     const bool autonomous = autonomous_;
-    // software e-stop = the fault hold (IMU / motor link / joystick): the robot is being stood up and held; the ESP32
-    // opens the contactor if it does not report "stood" within its t_soft_ms
-    const bool soft_estop = holding_ && !safety_estop_;
-    safety_link_->set_host_state(autonomous ? MODE_AUTONOMOUS : MODE_JOYSTICK, !safety_estop_, soft_estop,
-                                 soft_estop && safety_stood());
+    safety_link_->set_host_state(autonomous ? MODE_AUTONOMOUS : MODE_JOYSTICK, !safety_estop_);
 
     // operator combos on the physical pad (a lost pad reads as released)
     joy_interface::joy_data_t joy{};
@@ -184,6 +181,8 @@ void robot::ArtiH1::safety_enter_estop(const char* reason) {
     olaf_stand_request_ = false;
     for (std::size_t i = 0; i < NUM_JOINTS; ++i) motor_command_[i] = motor_interface::motor_command_t{};
     if (motor_io_) motor_io_->write(motor_command_);
+    // power request off now, not at the next safety_service(): the ESP32 opens the contactor (TRIP_HOST_OFF)
+    if (safety_link_) safety_link_->set_host_state(autonomous_ ? MODE_AUTONOMOUS : MODE_JOYSTICK, false);
     const double t = log_start_ == std::chrono::steady_clock::time_point{} ? 0.0
                      : std::chrono::duration<double>(std::chrono::steady_clock::now() - log_start_).count();
     std::cerr << "[ArtiH1] t=" << t << " s EMERGENCY STOP: " << (reason ? reason : "safety link") << ". Motor power is"
@@ -191,19 +190,6 @@ void robot::ArtiH1::safety_enter_estop(const char* reason) {
               << " of this run. Restart the controller after the operator re-arms." << std::endl;
     safety_print_status("[ArtiH1] safety:");
     if (log_file_ != nullptr) std::fflush(log_file_);
-}
-
-bool robot::ArtiH1::safety_stood() const {
-    // stand reached during the fault hold: settle time over, motor link up and every joint at the hold target
-    if (!holding_ || !motor_io_ || motor_io_->comm_fault()) return false;
-    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - hold_start_).count();
-    if (t < fault_settle_time_) return false;
-    const double tolerance = safety_link_ ? safety_link_->config().stood_joint_tolerance : 0.1;
-    for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
-        const auto motor_index = joint_id_to_motor_index_.at(kinematics_->joint_id(kPolicyJointNames[i]));
-        if (std::abs(last_motor_status_[motor_index].position - q_target_[i]) > tolerance) return false;
-    }
-    return true;
 }
 
 int robot::ArtiH1::safety_fault_bits() const {

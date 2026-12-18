@@ -126,11 +126,9 @@ inline bool link_healthy(const LinkView& v, int64_t status_timeout_ms) {
 }
 
 // HOST_CMD flags. Motor power is never requested over an incompatible (or not yet identified) link.
-inline uint8_t host_flags(bool compatible, bool power_req, bool soft_estop, bool stood, bool tof_cal) {
+inline uint8_t host_flags(bool compatible, bool power_req, bool tof_cal) {
     uint8_t f = 0;
     if (compatible && power_req) f |= CMD_POWER_REQ;
-    if (soft_estop) f |= CMD_SOFT_ESTOP;
-    if (soft_estop && stood) f |= CMD_STOOD;
     if (tof_cal) f |= CMD_TOF_CAL;
     return f;
 }

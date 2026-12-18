@@ -73,8 +73,8 @@ void robot::ArtiH1::open_logs(const std::string& config_file, bool sensors_only,
             std::fprintf(log_file_, ",imu_qw,imu_qx,imu_qy,imu_qz,imu_gx,imu_gy,imu_gz,imu_ax,imu_ay,imu_az,imu_temp,att_qw,att_qx,att_qy,att_qz");
             // motor error code (Unitree: 1 overheat, 2 overcurrent, 3 overvoltage, 4 encoder fault)
             for (const char* name : kPolicyJointNames) std::fprintf(log_file_, ",err_%s", name);
-            // fault bits: 1 IMU stopped, 2 motor link, 4 joystick lost, 8 holding (policy stopped, pose held),
-            // 16 safety emergency stop, 32 ToF protective stop cause present
+            // fault bits: 1 IMU stopped, 2 motor link, 4 joystick lost, 8 IMU hold (policy stopped, pose held),
+            // 16 emergency stop, 32 ToF protective stop cause present
             std::fprintf(log_file_, ",fault");
             // olaf: mode (1 walk, 0 stand), estimated pelvis position / velocity (estimator world frame), path frame,
             // estimated foot contacts, control input g (walk: vx vy wz, stand: dz roll pitch yaw)
