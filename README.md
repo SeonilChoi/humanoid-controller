@@ -205,7 +205,7 @@ and printed at 5 Hz (roll / pitch / yaw, gyro, |acc|, temperature); an IMU rotat
 the Xsens plus two iAHRS IMUs (`sensor_exp.yaml`, /dev/iAHRS0 and /dev/iAHRS1; the policy still uses only `imu_body`):
 `./ARTI-H1 ../config/robot/ARTI-H1/robot_olaf_exp.yaml --no-imu-calib --no-torque --no-homing`
 
-**Branch `arti-h1-olaf`**: the Olaf method (arXiv 2512.16705; training project
+**Branch `arti-h1`** (was `arti-h1-olaf`): the Olaf method (arXiv 2512.16705; training project
 [ARTI-H1-Olaf](https://github.com/SeonilChoi/ARTI-H1-Olaf)) on the KB robot, with separate walking and standing
 policies:
 
@@ -248,11 +248,11 @@ The CSV adds the columns `olaf_walk`, `est_*`, `path_*`, `contact_l/r` and `g0..
 `--ppo` / `--model` combine with `--blind-imu` and `--observe`. With `--ppo` / `--model` the log file name includes
 the model name, so AMP and PPO runs stay apart.
 
-**Branch `arti-h1-new-pelvis`** (11-12): new pelvis (hip_yaw mount 317.07 mm, was 280.65) and leg joint zero
+**Tag `archive/arti-h1-new-pelvis`** (11-12, was a branch): new pelvis (hip_yaw mount 317.07 mm, was 280.65) and leg joint zero
 -20/40/-20 deg instead of -45/90/-45 (q_new = q_old + hip_pitch 25, knee -50, ankle_pitch -25 deg). `motor.yaml`
 homing offsets / limits, `robot.urdf`, the default pose and the IMU offset (z 0.34667) follow the new zero. Re-home
 after switching to this branch; the models trained on the old zero (r05-r16, `robot.yaml` AMP / PPO models) do not
-match this `motor.yaml`. The old-pelvis setup stays on branch `arti-h1-s2r-600k` (r16).
+match this `motor.yaml`. The old-pelvis setup was on branch `arti-h1-s2r-600k` (r16; branch deleted, its commits remain in the repo history).
 
 `robot_velocity.yaml` runs `agent_vel_r21_240000.onnx` with `policy.observation: velocity_history`: the 81-D
 `ArtiH1VelocityEnv` observation (pelvis gyro, gravity in the pelvis frame, joint pos - default pose, joint vel, the last

@@ -1,4 +1,4 @@
-# humanoid_controller, branch `arti-h1-olaf`: working notes for Claude
+# humanoid_controller, branch `arti-h1`: working notes for Claude
 
 This repository runs the Olaf-style (arXiv 2512.16705) **walking and standing policies** on the real ARTI-H1 robot.
 The policies are trained in `/opt/isaac/projects/humanoid_sim` (successor of `arti_h1_olaf`). Read that project's
@@ -18,11 +18,11 @@ The policies are trained in `/opt/isaac/projects/humanoid_sim` (successor of `ar
 ## 2. Repository and working rules
 
 - **Checkout:** `/opt/isaac/projects/humanoid_controller_olaf` is a standalone clone of SeonilChoi/humanoid_controller on
-  branch `arti-h1-olaf` (since 11-24; it used to be a worktree of `/opt/isaac/projects/humanoid_controller`, which was
-  removed). The other branches (`arti-h1-new-pelvis`, `arti-d1`, ...) are only on the remote. Prefer a temporary WIP
-  commit over `git stash`.
+  branch `arti-h1` (was `arti-h1-olaf` until 2026-12-18). The repo keeps only `main` (shared code), `arti-h1`,
+  `arti-h2` and `arti-h3`; the old experiment branches are gone, and two with unmerged work are kept as tags
+  `archive/arti-h1-new-pelvis` and `archive/arti-d1-new-2830k`. Prefer a temporary WIP commit over `git stash`.
 - **Credentials:** the shell has none. The user pushes, or gives a token in a message; use it only in that push command
-  (`https://x-access-token:<token>@github.com/SeonilChoi/humanoid_controller.git arti-h1-olaf:arti-h1-olaf`) and never
+  (`https://x-access-token:<token>@github.com/SeonilChoi/humanoid_controller.git arti-h1:arti-h1`) and never
   store it. Commit and push only when asked. The user also commits robot logs to this branch from the robot PC, so
   `git fetch` before committing and expect fast-forward conflicts.
 - **Build:** only on the robot PC (Jetson Orin, `~/humanoid_controller_olaf`): `mkdir -p build && cd build && cmake .. && make -j2`.
