@@ -1,8 +1,8 @@
-// I3 command rules of the controller node (ros2/include/humanoid_controller/i3_arbiter.hpp). No ROS; time simulated.
+// I3 command rules of the controller node (ros2/i3_arbiter.hpp). No ROS; time simulated.
 
-#include "humanoid_controller/i3_arbiter.hpp"
+#include "ros2/i3_arbiter.hpp"
 
-#include "check.hpp"
+#include "tests/check.hpp"
 
 using humanoid_controller::I3Arbiter;
 using humanoid_controller::I3Command;
