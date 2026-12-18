@@ -13,6 +13,10 @@ target_link_libraries(example_multi_drivers PRIVATE motor)
 add_executable(example_action src/hardware/motor/example_action.cpp)
 target_link_libraries(example_action PRIVATE motor yaml-cpp)
 
+# Motor command-timeout test (tools/comm_timeout/README.md)
+add_executable(example_comm_timeout src/hardware/motor/example_comm_timeout.cpp)
+target_link_libraries(example_comm_timeout PRIVATE motor yaml-cpp)
+
 add_executable(example_xsens src/hardware/sensor/example_xsens.cpp)
 target_link_libraries(example_xsens PRIVATE sensor)
 
