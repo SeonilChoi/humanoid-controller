@@ -48,7 +48,7 @@
 
 ### 식별 방법
 
-1. 실물을 고정한 채 `examples/src/hardware/motor/example_sysid.cpp`(설정 `config/sysid/ARTI-H1.yaml`)로
+1. 실물을 고정한 채 `tools/sysid/sysid.cpp`(설정 `config/sysid/ARTI-H1.yaml`)로
    관절별 step / chirp / sweep / replay 시험을 했다. 1 kHz 루프, 안전 박스와 중단 기능 포함, 48개 시험 모두 완료.
 2. 각 실물 CSV를 시뮬레이터(고정 베이스, physics dt 1/240 s, implicit PD)에서 같은 명령으로 재생하고,
    관절 유형별로 delay, armature, Coulomb 마찰(implicit target shift + stiction), viscous, kp 배율, kd 배율을
@@ -78,7 +78,7 @@
   피팅 결과 폴더 `logs/sysid_real2/fits2`도 찾지 못했다(서버에 남아 있는지 확인 필요).
 - 원본 측정 로그: 개발 PC의 `humanoid-ws-logs/sysid_logs_3042d60_20261023_updated.zip` (12-18에 git 기록에서 삭제됨).
   이전 게인으로 측정한 파일이 섞여 있으므로 CSV 헤더의 `kp_driver` / `kd_driver`로 현재 게인 파일만 고른다.
-- 측정 프로그램: 커밋 a54e5be (`example_sysid.cpp`, `config/sysid/ARTI-H1.yaml`).
+- 측정 프로그램: 커밋 a54e5be (`sysid.cpp`, `config/sysid/ARTI-H1.yaml`).
 
 ---
 
@@ -130,7 +130,7 @@
 
 ---
 
-## B5. 접지 판정 방식 (`robot/src/robots/ARTI_H1.cpp:1239–1243`)
+## B5. 접지 판정 방식 (`robot/robots/arti_h1/src/observation.cpp`, `ArtiH1::olaf_estimate`)
 
 1. 매 제어 주기(50 Hz)마다 InEKF를 propagate한다(자이로, 가속도).
 2. 엔코더 각도로 계산한 다리 정기구학으로 IMU 기준 발바닥 중심 위치 s_i를 구한다.

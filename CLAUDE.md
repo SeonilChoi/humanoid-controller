@@ -30,6 +30,10 @@ The policies are trained in `/opt/isaac/projects/humanoid_sim` (successor of `ar
   and host tests also with a plain `mkdir -p build && cd build && cmake .. && make -j2`. This dev PC has no yaml-cpp / onnxruntime / system Eigen, so the full build cannot be checked here. For a header-only
   change (for example `olaf_inekf.hpp`), compile a small test program against it with a local Eigen copy, and say
   clearly that the full build was not checked.
+- **Layout:** ARTI-H1 code is in `robot/robots/arti_h1/` (class, Olaf numerics, sources by role, parity test, README),
+  its ROS 2 nodes / cmake / launch in `ros2/arti_h1/`, the safety link in `hardware/safety/`, bench tools in
+  `tools/<name>/`, configs in `config/robot/ARTI-H1/`. Everything else is shared with `main`: change shared code on
+  `main` and merge it in; no shared cmake file names the robot (see the top-level README, Layout).
 - **Real logs:** `arti_h1_olaf_run_<YYYYMMDD_HHMMSS>.csv`, written on the robot. Logs are not kept in git: on 12-18
   every run log up to 12-02 (olaf, velocity and hip roll runs) and sysid_logs.zip were removed from the history and
   archived on the dev PC under `humanoid-ws-logs/` (`humanoid-controller-arti-h1-logs-all-history.zip`, same paths inside). Commit ids in
@@ -52,8 +56,10 @@ README), `imu_test_only:=true` (IMU test only: no motor bus, pad or safety link;
 logged to `<log_file>_imu_<stamp>.csv` and printed, the rotating one is marked), `i3:=true` (autonomous mode).
 Ctrl+C stops and flushes the log; a fall or an error also ends the launch. The control tick stays a steady timer in
 the controller node's own thread, never a subscription callback; keep it that way. Host tests:
-`colcon test --packages-select humanoid_controller` or `ctest` in a plain build.
-Hip roll static compliance test on the jig (12-02): `./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml
+`colcon test --packages-select humanoid_controller` or `ctest` in a plain build. The Olaf parity test
+(`robot/robots/arti_h1/tests`, README there) needs fixtures recorded on the Isaac machine with
+`gen_olaf_parity_fixture.py`; re-record them after changing the env's observation or action chain.
+Hip roll static compliance test on the jig (12-02): `./tools/hiproll_static/hiproll_static ../config/robot/ARTI-H1/motor.yaml
 ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L|R [--dry-run --fast]`, analysis
 `tools/hiproll_static/analyze_hiproll_static.py <run_dir>`; procedure and outputs in `tools/hiproll_static/README.md`.
 
@@ -63,18 +69,18 @@ trunk yaw / height (dz −3..+1.5 cm).
 
 Pad (12-02): Logitech F710 (`joy_f710.yaml`, switch on X, **MODE LED off**: on swaps the left stick and the d-pad),
 A = cross, B = circle; read with libusb (no xpad on the Jetson), USB permission from `requirements/udev-rules.sh`.
-Key check: `./examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml`. DualSense fallback: `joy.yaml`.
+Key check: `./examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml`. DualSense fallback: `joy_dualsense.yaml`.
 
 ## 4. Olaf code map
 
 | Part | Code | Training counterpart |
 |---|---|---|
-| Observation (walk 80-D, stand 79-D) | `ArtiH1::observation()` (`olaf_obs_` branch), layout in `ARTI_H1.hpp` | `ArtiH1OlafEnv._get_observations` |
-| State estimate | `ArtiH1::olaf_estimate`, `robot/robots/olaf_inekf.hpp` (`OlafInEKF`) | `ArtiH1OlafEnv._estimate`, `olaf/inekf.py` |
-| Path frame, clock, g | `olaf_advance`, `olaf_reset_path`, `olaf_project_walk` | `_pre_physics_step`, `_step_path`, `_walk_blend` |
-| Policy switch | cross / circle handling in `observation()`, `olaf_switch_reset` | `_reset_idx` (reset_stand_pose / switch bank) |
-| Runtime chain | `olaf_servo_loop` (600 Hz thread): first-order hold → slew 5.24 rad/s → first-order low-pass | `_apply_action` per physics step |
-| Faults | `control()`: tilt > `max_tilt` damps and exits; IMU / motor link / (joystick) faults hold the pose | — |
+| Observation (walk 80-D, stand 79-D) | `ArtiH1::observation()` (`src/observation.cpp`), vector built by `olaf::build_observation` (`include/arti_h1/olaf_math.hpp`, layout there) | `ArtiH1OlafEnv._get_observations` |
+| State estimate | `ArtiH1::olaf_estimate` (`src/observation.cpp`), `include/arti_h1/olaf_inekf.hpp` (`OlafInEKF`) | `ArtiH1OlafEnv._estimate`, `olaf/inekf.py` |
+| Path frame, clock, g | `olaf_advance` → `olaf::advance`, `olaf_reset_path`, `olaf_project_walk` → `olaf::project_walk` | `_pre_physics_step`, `_step_path`, `_walk_blend` |
+| Policy switch | `olaf_update_command` (cross / circle, I3, stand request), `olaf_switch_reset` (`src/mode.cpp`) | `_reset_idx` (reset_stand_pose / switch bank) |
+| Runtime chain | `olaf_servo_loop` (`src/servo.cpp`, 600 Hz thread) → `olaf::servo_tick`: first-order hold → slew 5.24 rad/s → first-order low-pass | `_apply_action` per physics step |
+| Faults | `control()` (`src/mode.cpp`): tilt > `max_tilt` damps and exits; IMU / motor link / (joystick) faults hold the pose | — |
 
 Observation layout (policy joint order): [0:3] pelvis position in the path frame (x, y, height), [3:9] pelvis
 orientation relative to the path frame (first two rotation-matrix columns, row-major), [9:12] pelvis-frame linear

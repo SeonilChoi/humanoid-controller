@@ -1,6 +1,11 @@
 #ifndef ARTI_H1_ARTI_H1_HPP_
 #define ARTI_H1_ARTI_H1_HPP_
 
+// ARTI-H1 robot class. Sources by role (robot/robots/arti_h1/src): arti_h1.cpp construction, observation.cpp state
+// estimate and observation, mode.cpp state machine / I3 mode / fault hold / control step, servo.cpp action
+// post-processing, safety.cpp ESP32 safety link, homing.cpp start-up and limp check, logging.cpp CSV logs and
+// printouts. The pure Olaf numerics are in arti_h1/olaf_math.hpp (host parity test).
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -19,6 +24,7 @@
 #include "robot/core/robot.hpp"
 #include "robot/controllers/onnx_policy.hpp"
 #include "arti_h1/olaf_inekf.hpp"
+#include "arti_h1/olaf_math.hpp"
 #include "sensor/core/sensor_interface.hpp"
 #include "safety/safety_link.hpp"
 
@@ -257,6 +263,9 @@ private:
 
     void write_log_row();
 
+    // open the runtime log (or the IMU test log) named by the robot yaml log_file and write its CSV header
+    void open_logs(const std::string& config_file, bool sensors_only, bool model_override);
+
     // Fault hold (11-13, user): an IMU stop (no new samples for imu_stale_time), a motor link fault (MotorManager
     // comm_fault) or a lost joystick no longer damps the joints and exits. The policy stops, every joint is held by
     // the policy kp / kd at the last joint target, which then moves to the default stance over fault_settle_time
@@ -388,6 +397,8 @@ private:
                        const Eigen::Vector3d& accel_root, const Eigen::Vector3d& imu_root);
     void olaf_reset_path();
     void olaf_advance();
+    // pad / I3 command of this tick: mode, WALK / STAND switching, control input g (observation())
+    void olaf_update_command(const motor_interface::motor_state_t* motor_status);
 
     // servo thread (runtime chain): first-order hold from olaf_q_des_prev_ to olaf_q_des_ over the control period,
     // slew limit olaf_rate_limit_ (rad/s), low-pass alpha = 1 - exp(-2 pi f_c / actuator_rate); policy order.
