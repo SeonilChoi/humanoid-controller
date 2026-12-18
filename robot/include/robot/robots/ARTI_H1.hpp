@@ -33,6 +33,12 @@ public:
     explicit ArtiH1(const std::string& config_file, const std::string& model_file = "", bool sensors_only = false,
                     const std::string& safety_link_file = "");
 
+    // Hardware from the caller (ROS 2 controller node: io over the hardware nodes' topics, safety_io over the
+    // safety_link node). io.motors == nullptr = sensors only (IMU test). safety_io == nullptr = no safety link; the
+    // robot.yaml safety_link_config_file is not opened here (the safety_link node owns the port).
+    ArtiH1(const std::string& config_file, const std::string& model_file, robot_io::RobotIO io,
+           std::unique_ptr<safety::SafetyIO> safety_io);
+
     virtual ~ArtiH1();
 
     void initialize() override;
@@ -96,7 +102,64 @@ public:
 
     void safety_stop();
 
+    // ---------------------------------------------------------------------------------------------------------------
+    // I3 (ROS 2 controller node): autonomous mode, olaf policies only. Off unless enable_autonomous_mode(true)
+    // (parameter i3.enable); then nothing below changes the pad behaviour.
+    //   START on the pad toggles joystick <-> autonomous mode, only in stand-neutral: STAND policy running, no switch
+    //   pending, sticks released, no fault hold and no emergency stop (else the press is refused with a message).
+    //   In autonomous mode the external command (set_external_command, from the node's arbiter) replaces the pad's
+    //   sticks and cross / circle; the safety reactions (protective stop, emergency stop) are the same.
+    //   The physical pad always wins: any stick past pad_threshold or any button other than START, a lost pad, a fault
+    //   hold or an emergency stop returns to joystick mode at once (and a walking robot then stands at the next
+    //   touchdown, as after circle).
+    static constexpr uint8_t kPolicyWalk = 1;    // humanoid_interfaces JoyCommand REQUEST_WALK
+    static constexpr uint8_t kPolicyStand = 2;   // REQUEST_STAND
+
+    struct ExternalCommand {
+        uint64_t revision{0};            // changes whenever the arbiter's target changes; a new revision is acted on
+        uint8_t policy{kPolicyStand};    // target policy
+        uint32_t command_seq{0};         // JoyCommand seq of the accepted command behind this target
+        std::array<double, 3> walk{};    // vx m/s, vy m/s, wz rad/s (clipped to the training range here)
+        std::array<double, 4> stand{};   // dz m, roll, pitch, yaw rad (clipped to the training range here)
+    };
+
+    struct Status {
+        bool autonomous{false};
+        uint8_t policy{kPolicyStand};    // running policy
+        bool switching{false};           // STAND requested, waiting for the touchdown
+        bool estop{false};               // latched emergency stop (safety link)
+        bool protective_stop{false};     // ToF protective stop cause present, or the fault hold
+        bool pose_settled{false};        // STAND: the trunk command reached its target
+        std::array<double, 3> cmd{};     // walk command being executed (vx, vy, wz)
+        std::array<double, 3> meas{};    // estimated pelvis velocity (x, y, pelvis frame) and yaw rate
+        uint32_t policy_switches{0};     // counts finished WALK / STAND switches
+        uint32_t switch_command_seq{0};  // command_seq behind the last finished switch (0 = pad)
+    };
+
+    void enable_autonomous_mode(bool on, double pad_threshold = 0.3);
+
+    // Call once per control tick before observation().
+    void set_external_command(const ExternalCommand& command) { external_ = command; }
+
+    Status status() const;
+
 private:
+    // construction shared by both constructors; external_safety: the caller supplies the safety link (may be null)
+    void construct(const std::string& config_file, const std::string& model_file, const std::string& safety_link_file,
+                   std::unique_ptr<safety::SafetyIO> safety_io, bool external_safety);
+
+    bool autonomous_allowed_{false};
+    bool autonomous_{false};
+    double pad_threshold_{0.3};
+    bool prev_start_{false};
+    ExternalCommand external_;
+    uint64_t external_revision_done_{0};
+    uint32_t olaf_request_seq_{0};       // command_seq of the pending switch (0 = pad)
+    uint32_t policy_switches_{0};
+    uint32_t switch_command_seq_{0};
+    std::array<double, 3> olaf_meas_{};
+    // START / pad override / leaving autonomous mode; returns true while the external command drives the robot
+    bool olaf_update_mode(const joy_interface::joy_data_t& joy, bool joy_ok);
     void home(uint8_t index);
 
     std::vector<pinocchio::JointIndex> joint_ids_;
@@ -282,7 +345,7 @@ private:
     //   L1 + R1 + triangle: re-arm request (rearm_seq + 1) if the link is healthy and the ESP32 reports no latched fault
     //   L1 + R1 + square  : ToF floor calibration (CMD_TOF_CAL), standing only
     std::string safety_config_file_;
-    std::unique_ptr<safety::SafetyLink> safety_link_;
+    std::unique_ptr<safety::SafetyIO> safety_link_;
     safety::LinkView safety_view_{};    // last view, taken in safety_service()
     bool safety_healthy_{false};
     safety::ComboHold safety_rearm_combo_;

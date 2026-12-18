@@ -265,6 +265,46 @@ stands still. The previous 45-D model still works with `model_file: .../agent_ve
 use `--model` with a velocity ONNX on `robot.yaml` (the AMP layout would be fed to it; the ONNX input size check stops
 it).
 
+### ARTI-H1 on ROS 2
+
+The same robot class runs as the component `humanoid_controller::ArtiH1ControllerNode` (`arti_h1_controller`) next to
+the hardware nodes and the ESP32 safety link node (`humanoid_controller::SafetyLinkNode`, `safety_link`), all in one
+container (`launch/arti_h1.launch.py`, parameters `config/robot/ARTI-H1/ros2.yaml`). The control loop is the plain
+executable's main loop in the node's own thread (steady clock, `policy.control_dt`, olaf 50 Hz); the ESP32 heartbeat
+counter advances only from that loop. `humanoid_interfaces` (humanoid-interfaces/ros2/humanoid_interfaces) must be in
+the same colcon workspace.
+
+```bash
+cd ~/ros2_ws && colcon build --packages-up-to humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
+source install/setup.bash
+cd ~/humanoid_controller/build      # relative paths in the yaml files resolve from here, as before
+ros2 launch humanoid_controller arti_h1.launch.py                                       # robot_olaf.yaml
+ros2 launch humanoid_controller arti_h1.launch.py observe:=true                         # --observe
+ros2 launch humanoid_controller arti_h1.launch.py safety_link:=../config/robot/ARTI-H1/safety_link.yaml
+ros2 launch humanoid_controller arti_h1.launch.py imu_test_only:=true                   # --no-homing
+```
+
+| Plain flag | Launch argument / parameter (`arti_h1_controller`) |
+|---|---|
+| `<config_file>` | `robot_config:=...` / `robot_config_file` |
+| `--model F` | `model_file:=F` |
+| `--ppo` | `use_ppo_model:=true` |
+| `--observe` / `--no-torque` | `observe:=true` / `no_torque:=true` |
+| `--blind-imu` | `blind_imu:=true` |
+| `--imu-calib` / `--no-imu-calib` | `imu_calibration:=on` / `off` (default `yaml`) |
+| `--no-homing` | `imu_test_only:=true` |
+| `--safety-link F` | `safety_link:=F` (default: robot yaml `safety_link_config_file`; `none` = off) |
+| (fixed 10 s) | `start_delay` |
+| - | `i3:=true` (`i3.enable`): autonomous mode, see below |
+
+I3 (`humanoid_interfaces` 1.0): the controller subscribes `/humanoid/joy_command` and `/humanoid/gateway_heartbeat`
+and publishes `/humanoid/robot_status` (every control tick), `/humanoid/policy_switched` and
+`/humanoid/robot_heartbeat` (10 Hz). It starts in joystick mode and gateway commands do nothing. With `i3:=true`,
+START on the pad while standing with the sticks released switches to autonomous mode: accepted commands (fresh
+gateway heartbeat, request WALK / STAND / NONE, `valid_for` > 0) then replace the sticks and cross / circle. Any pad
+input, a lost pad, a fault hold or an emergency stop returns to joystick mode at once (a walking robot then stands at
+the next touchdown). The plain `ARTI-H1` executable is still built and behaves as before.
+
 ## ROS 2 (Jazzy)
 
 The repository is also the ROS 2 package `humanoid_controller` (ament_cmake). Each hardware role is a node, written

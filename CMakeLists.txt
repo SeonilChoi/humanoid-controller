@@ -33,6 +33,13 @@ target_link_libraries(ARTI-H1 PRIVATE robot)
 
 # ROS 2 package (ros2/ros2.cmake): built when ROS 2 is sourced (colcon build). A plain cmake build without ROS 2
 # still builds the libraries, the examples, the tests and ARTI-H1 as before.
+# ARTI-H1 adds the safety-link interfaces, the controller and safety-link nodes, its launch file and parameters.
+set(HUMANOID_CONTROLLER_EXTRA_INTERFACES
+    msg/SafetyStatus.msg
+    msg/SafetyHostState.msg
+)
+set(HUMANOID_CONTROLLER_EXTRA_INTERFACE_DEPS)
+set(HUMANOID_CONTROLLER_EXTRA_ROS2 ${CMAKE_CURRENT_SOURCE_DIR}/ros2/arti_h1.cmake)
 option(HUMANOID_CONTROLLER_ROS2 "Build the ROS 2 nodes when ament_cmake is found" ON)
 find_package(ament_cmake QUIET)
 if(HUMANOID_CONTROLLER_ROS2 AND ament_cmake_FOUND)

@@ -1,0 +1,41 @@
+# ROS 2 parameters of the ARTI-H1 launch (launch/arti_h1.launch.py). Paths are relative to the launch's workdir
+# (default: the directory ros2 launch is started from; run it from build/ as the plain executable).
+# The hardware yaml files are the ones the robot yaml names; nothing here replaces them. Keys are the nodes' full
+# names (root namespace).
+
+/motor_bus:
+  ros__parameters:
+    state_rate_hz: 500.0
+
+/imu:
+  ros__parameters:
+    publish_rate_hz: 500.0
+
+/joy:
+  ros__parameters:
+    publish_rate_hz: 100.0
+
+/safety_link:
+  ros__parameters:
+    host_state_timeout: 0.1
+    status_rate_hz: 100.0
+
+/arti_h1_controller:
+  ros__parameters:
+    model_file: ""                # "" = robot yaml model_file (--model)
+    use_ppo_model: false          # --ppo
+    observe: false                # --observe
+    no_torque: false              # --no-torque
+    blind_imu: false              # --blind-imu
+    imu_calibration: "yaml"       # yaml | on | off (--imu-calib / --no-imu-calib)
+    imu_test_only: false          # --no-homing
+    start_delay: 10.0             # s between initialize() and the policy
+    motor_state_timeout: 0.1      # s: older motor states = motor link fault
+    joy_timeout: 0.2              # s: older pad messages = pad lost
+    imu_wait_timeout: 5.0         # s: first IMU sample at start
+    service_timeout: 2.0          # s: hardware node services
+    shutdown_on_exit: true        # the process ends with the control loop, as the plain executable
+    i3:
+      enable: false               # autonomous mode (START on the pad in stand-neutral)
+      watchdog_timeout: 0.3       # s: commander heartbeat
+      pad_threshold: 0.3          # stick deflection that counts as pad input

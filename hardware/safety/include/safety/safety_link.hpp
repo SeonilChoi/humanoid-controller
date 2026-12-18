@@ -34,7 +34,32 @@ safety_link_config_t load_safety_link_config(const std::string& file);
 // One thread owns the port: HOST_HELLO every hello_period_ms, HOST_CMD at cmd_rate_hz on a steady period, and it
 // parses ESP_HELLO / ESP_STATUS. The port is reopened after a USB drop. Opening the port may reset the ESP32 through
 // DTR / RTS; that is fine because it boots tripped.
-class SafetyLink {
+// What a controller needs from the safety link. SafetyLink below is the serial link in this process; a ROS 2
+// controller node uses one that talks to the safety_link node instead (ros2/, RosSafetyIO).
+class SafetyIO {
+public:
+    virtual ~SafetyIO() = default;
+
+    virtual void start() = 0;
+
+    virtual void stop() = 0;
+
+    virtual void feed() = 0;
+
+    virtual void set_host_state(uint8_t mode, bool power_req, bool soft_estop, bool stood) = 0;
+
+    virtual void request_tof_cal() = 0;
+
+    virtual bool request_rearm(bool host_estop_latched, const char** why) = 0;
+
+    virtual LinkView view() const = 0;
+
+    virtual const safety_link_config_t& config() const = 0;
+
+    bool healthy(const LinkView& v) const { return link_healthy(v, config().status_timeout_ms); }
+};
+
+class SafetyLink : public SafetyIO {
 public:
     explicit SafetyLink(const safety_link_config_t& config);
 
@@ -44,30 +69,28 @@ public:
 
     SafetyLink& operator=(const SafetyLink&) = delete;
 
-    void start();
+    void start() override;
 
     // Sends a few HOST_CMD frames without CMD_POWER_REQ (the ESP32 trips with "host cleared the power request"),
     // then closes the port.
-    void stop();
+    void stop() override;
 
     // main control loop tick (see HeartbeatCounter)
-    void feed() { heartbeat_.feed(now_ms()); }
+    void feed() override { heartbeat_.feed(now_ms()); }
 
     // HOST_CMD fields from the controller: mode (MODE_JOYSTICK / MODE_AUTONOMOUS), operator power request, software
     // e-stop and its "stood" flag.
-    void set_host_state(uint8_t mode, bool power_req, bool soft_estop, bool stood);
+    void set_host_state(uint8_t mode, bool power_req, bool soft_estop, bool stood) override;
 
     // Rising edge of CMD_TOF_CAL: the ESP32 takes the current ToF frame as the floor baseline.
-    void request_tof_cal();
+    void request_tof_cal() override;
 
     // Advances rearm_seq if the rules allow it (rearm_refusal); *why gets the reason when refused.
-    bool request_rearm(bool host_estop_latched, const char** why);
+    bool request_rearm(bool host_estop_latched, const char** why) override;
 
-    LinkView view() const;
+    LinkView view() const override;
 
-    bool healthy(const LinkView& v) const { return link_healthy(v, config_.status_timeout_ms); }
-
-    const safety_link_config_t& config() const { return config_; }
+    const safety_link_config_t& config() const override { return config_; }
 
     static int64_t now_ms();
 

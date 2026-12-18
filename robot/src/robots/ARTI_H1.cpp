@@ -91,6 +91,19 @@ void append_rotation(const Eigen::Matrix3d& value, std::vector<double>& vector) 
 robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_file, bool sensors_only,
                       const std::string& safety_link_file)
     : robot::Robot(config_file, sensors_only) {
+    construct(config_file, model_file, safety_link_file, nullptr, false);
+}
+
+robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_file, robot_io::RobotIO io,
+                      std::unique_ptr<safety::SafetyIO> safety_io)
+    : robot::Robot(config_file, std::move(io)) {
+    construct(config_file, model_file, "", std::move(safety_io), true);
+}
+
+void robot::ArtiH1::construct(const std::string& config_file, const std::string& model_file,
+                              const std::string& safety_link_file, std::unique_ptr<safety::SafetyIO> safety_io,
+                              bool external_safety) {
+    const bool sensors_only = this->sensors_only();
     const bool model_override = !model_file.empty() && model_file != model_file_;
     if (!model_file.empty()) model_file_ = model_file;
     std::cout << "[ArtiH1] policy model: " << model_file_ << std::endl;
@@ -245,19 +258,32 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
     // ESP32 safety link: --safety-link, else robot.yaml safety_link_config_file (optional). Not used by --no-homing:
     // nothing that can power the motors is opened there.
     safety_config_file_ = safety_link_file;
-    if (safety_config_file_.empty()) {
-        const YAML::Node safety_file = YAML::LoadFile(config_file)["safety_link_config_file"];
-        if (safety_file) safety_config_file_ = safety_file.as<std::string>();
-    }
-    if (!sensors_only && !safety_config_file_.empty()) {
-        const auto cfg = safety::load_safety_link_config(safety_config_file_);
-        safety_link_ = std::make_unique<safety::SafetyLink>(cfg);
-        safety_rearm_combo_.set_hold_ms(cfg.rearm_hold_ms);
-        safety_tof_cal_combo_.set_hold_ms(cfg.tof_cal_hold_ms);
-        std::cout << "[ArtiH1] ESP32 safety link: " << cfg.device << " (" << safety_config_file_ << ")" << std::endl;
-    } else if (!sensors_only) {
-        std::cout << "[ArtiH1] no ESP32 safety link configured (--safety-link or robot.yaml safety_link_config_file)."
-                  << std::endl;
+    if (external_safety) {
+        // the caller's link (ROS 2: the safety_link node); none = no safety link
+        if (!sensors_only && safety_io) {
+            safety_link_ = std::move(safety_io);
+            const auto& cfg = safety_link_->config();
+            safety_rearm_combo_.set_hold_ms(cfg.rearm_hold_ms);
+            safety_tof_cal_combo_.set_hold_ms(cfg.tof_cal_hold_ms);
+            std::cout << "[ArtiH1] ESP32 safety link: " << cfg.device << " (safety_link node)" << std::endl;
+        } else if (!sensors_only) {
+            std::cout << "[ArtiH1] no ESP32 safety link (no safety_link node configured)." << std::endl;
+        }
+    } else {
+        if (safety_config_file_.empty()) {
+            const YAML::Node safety_file = YAML::LoadFile(config_file)["safety_link_config_file"];
+            if (safety_file) safety_config_file_ = safety_file.as<std::string>();
+        }
+        if (!sensors_only && !safety_config_file_.empty()) {
+            const auto cfg = safety::load_safety_link_config(safety_config_file_);
+            safety_link_ = std::make_unique<safety::SafetyLink>(cfg);
+            safety_rearm_combo_.set_hold_ms(cfg.rearm_hold_ms);
+            safety_tof_cal_combo_.set_hold_ms(cfg.tof_cal_hold_ms);
+            std::cout << "[ArtiH1] ESP32 safety link: " << cfg.device << " (" << safety_config_file_ << ")" << std::endl;
+        } else if (!sensors_only) {
+            std::cout << "[ArtiH1] no ESP32 safety link configured (--safety-link or robot.yaml safety_link_config_file)."
+                      << std::endl;
+        }
     }
 
     const YAML::Node log_file = YAML::LoadFile(config_file)["log_file"];
@@ -954,6 +980,10 @@ void robot::ArtiH1::observation() {
         olaf_estimate(world_R_root, root_R_imu * angular_velocity_imu, root_R_imu * accel_imu, imu_root);
         joy_interface::joy_data_t joy_data{};
         joy_io_->read(joy_data);
+        // I3 autonomous mode (off unless enabled): the external command replaces the sticks and cross / circle
+        const bool external = olaf_update_mode(joy_data, joy_io_->connected());
+        const bool new_external = external && external_.revision != external_revision_done_;
+        if (external) external_revision_done_ = external_.revision;
         // policy switch on the pad (paper: the Animation Engine switches policies): cross = walk, circle = stand.
         // The WALK policy steps in place at zero stick. A switch resets the action history / servo like the env reset.
         // Safety link: an emergency stop ignores both mode buttons; a ToF protective stop ends walking (STAND at the
@@ -963,7 +993,11 @@ void robot::ArtiH1::observation() {
             olaf_stand_request_time_ = 0.0;
             std::cout << "[ArtiH1] olaf: protective stop (ESP32 ToF), STAND at the next touchdown" << std::endl;
         }
-        const bool cross_edge = joy_data.cross && !olaf_prev_cross_;
+        const bool cross_edge = external ? (new_external && external_.policy == kPolicyWalk)
+                                         : (joy_data.cross && !olaf_prev_cross_);
+        const bool circle_edge = external ? (new_external && external_.policy == kPolicyStand)
+                                          : (joy_data.circle && !olaf_prev_circle_);
+        const uint32_t request_seq = external ? external_.command_seq : 0;
         if (cross_edge && !olaf_walking_ && !safety_estop_ && safety_block_walk_) {
             std::cout << "[ArtiH1] olaf: WALK refused, ESP32 protective stop cause present (ToF)" << std::endl;
         }
@@ -974,10 +1008,13 @@ void robot::ArtiH1::observation() {
             olaf_phase_ = olaf_walk_start_phase_;   // training: walking episodes from the stance start at this phase
             olaf_reset_path();
             olaf_switch_reset(motor_status);
+            ++policy_switches_;
+            switch_command_seq_ = request_seq;
             std::cout << "[ArtiH1] olaf: WALK policy" << std::endl;
-        } else if (joy_data.circle && !olaf_prev_circle_ && olaf_walking_ && !olaf_stand_request_) {
+        } else if (circle_edge && olaf_walking_ && !olaf_stand_request_) {
             olaf_stand_request_ = true;             // switch at the next touchdown (below), stepping at zero velocity
             olaf_stand_request_time_ = 0.0;
+            olaf_request_seq_ = request_seq;
             std::cout << "[ArtiH1] olaf: STAND requested (switch at the next touchdown)" << std::endl;
         }
         const bool both_down = olaf_contact_[0] && olaf_contact_[1];
@@ -996,6 +1033,8 @@ void robot::ArtiH1::observation() {
             olaf_stand_switch_ = true;              // g = the current stick target below (env: g = g_target at reset)
             olaf_reset_path();                      // training: standing episodes from mid-stride start at the torso
             olaf_switch_reset(motor_status);
+            ++policy_switches_;
+            switch_command_seq_ = olaf_request_seq_;
             std::cout << "[ArtiH1] olaf: STAND policy" << std::endl;
         }
         olaf_prev_cross_ = joy_data.cross;
@@ -1008,9 +1047,14 @@ void robot::ArtiH1::observation() {
             olaf_g_ = {p[0], p[1], p[2], 0.0};
             command_ = p;
         } else if (olaf_walking_) {
-            const std::array<double, 3> g{span(dead(joy_data.stick_ly), olaf_walk_range_[0]),
-                                          span(-dead(joy_data.stick_lx), olaf_walk_range_[1]),
-                                          span(-dead(joy_data.stick_rx), olaf_walk_range_[2])};
+            std::array<double, 3> g{span(dead(joy_data.stick_ly), olaf_walk_range_[0]),
+                                    span(-dead(joy_data.stick_lx), olaf_walk_range_[1]),
+                                    span(-dead(joy_data.stick_rx), olaf_walk_range_[2])};
+            if (external) {
+                for (std::size_t i = 0; i < 3; ++i) {
+                    g[i] = std::clamp(external_.walk[i], olaf_walk_range_[i][0], olaf_walk_range_[i][1]);
+                }
+            }
             const auto p = olaf_project_walk(g);   // onto the reference coverage, as the env samples g
             olaf_g_ = {p[0], p[1], p[2], 0.0};
             command_ = p;
@@ -1024,10 +1068,15 @@ void robot::ArtiH1::observation() {
                 const double x = std::copysign(std::min(1.0, (m - stick_deadzone_) / (1.0 - stick_deadzone_)), v);
                 return (1.0 - olaf_stand_stick_expo_) * x + olaf_stand_stick_expo_ * x * x * x;
             };
-            const std::array<double, 4> raw{span(shape(joy_data.stick_ry), olaf_stand_range_[0]),
-                                            span(shape(joy_data.stick_lx), olaf_stand_range_[1]),
-                                            span(shape(joy_data.stick_ly), olaf_stand_range_[2]),
-                                            span(-shape(joy_data.stick_rx), olaf_stand_range_[3])};
+            std::array<double, 4> raw{span(shape(joy_data.stick_ry), olaf_stand_range_[0]),
+                                      span(shape(joy_data.stick_lx), olaf_stand_range_[1]),
+                                      span(shape(joy_data.stick_ly), olaf_stand_range_[2]),
+                                      span(-shape(joy_data.stick_rx), olaf_stand_range_[3])};
+            if (external) {
+                for (std::size_t i = 0; i < 4; ++i) {
+                    raw[i] = std::clamp(external_.stand[i], olaf_stand_range_[i][0], olaf_stand_range_[i][1]);
+                }
+            }
             if (olaf_stand_switch_ || olaf_stand_target_tau_ <= 0.0) {
                 olaf_g_target_filt_ = raw;
             } else {
@@ -1053,6 +1102,11 @@ void robot::ArtiH1::observation() {
         }
         append_vector(olaf_R_.transpose() * olaf_vel_, observation_);        // [9:12] pelvis frame velocity
         append_vector(root_R_imu * angular_velocity_imu, observation_);      // [12:15] gyro, pelvis frame
+        {
+            const Eigen::Vector3d v = olaf_R_.transpose() * olaf_vel_;
+            const Eigen::Vector3d w = root_R_imu * angular_velocity_imu;
+            olaf_meas_ = {v.x(), v.y(), w.z()};                         // status only (I3 RobotStatus)
+        }
         for (std::size_t i = 0; i < NUM_JOINTS; ++i) {                 // [15:27] joint pos - default pose
             const auto joint_id = kinematics_->joint_id(kPolicyJointNames[i]);
             observation_.push_back(motor_status[joint_id_to_motor_index_.at(joint_id)].position - default_pose_[i]);
@@ -1617,9 +1671,8 @@ void robot::ArtiH1::safety_service() {
     safety_view_ = safety_link_->view();
     safety_healthy_ = safety_link_->healthy(safety_view_);
 
-    // HOST_CMD. This controller has no arbiter yet: the physical pad is the only command source, so the mode is
-    // always joystick. TODO(arbiter): report MODE_AUTONOMOUS once the gateway / behaviour arbiter drives the robot.
-    const bool autonomous = false;
+    // HOST_CMD mode: autonomous while the I3 external command drives the robot (olaf_update_mode), else joystick
+    const bool autonomous = autonomous_;
     // software e-stop = the fault hold (IMU / motor link / joystick): the robot is being stood up and held; the ESP32
     // opens the contactor if it does not report "stood" within its t_soft_ms
     const bool soft_estop = holding_ && !safety_estop_;
@@ -1732,4 +1785,89 @@ void robot::ArtiH1::safety_print_status(const char* prefix) const {
                 safety::faults_string(s.faults).c_str(), safety::stop_flags_string(s.stop_flags).c_str(),
                 unsigned(s.coil), s.motor_mv / 1000.0, tof);
     std::fflush(stdout);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// I3 autonomous mode (ROS 2 controller node)
+
+void robot::ArtiH1::enable_autonomous_mode(bool on, double pad_threshold) {
+    if (on && !olaf_obs_) {
+        std::cout << "[ArtiH1] autonomous mode needs policy.observation olaf; it stays off." << std::endl;
+        on = false;
+    }
+    autonomous_allowed_ = on;
+    pad_threshold_ = pad_threshold;
+    if (!on) autonomous_ = false;
+    if (on) std::cout << "[ArtiH1] autonomous mode available: START in stand-neutral toggles it." << std::endl;
+}
+
+bool robot::ArtiH1::olaf_update_mode(const joy_interface::joy_data_t& joy, bool joy_ok) {
+    const bool start_edge = joy_ok && joy.start && !prev_start_;
+    prev_start_ = joy_ok && joy.start;
+    if (!autonomous_allowed_) return false;
+
+    const double th = pad_threshold_;
+    const bool sticks_neutral = std::abs(joy.stick_lx) < th && std::abs(joy.stick_ly) < th &&
+                                std::abs(joy.stick_rx) < th && std::abs(joy.stick_ry) < th;
+    // any pad input except START (a lost pad reads as released, checked separately)
+    const bool pad_active = joy_ok && (!sticks_neutral || joy.square || joy.circle || joy.triangle || joy.cross ||
+                                       joy.l1 || joy.r1 || joy.l2 || joy.r2 || joy.select || joy.center ||
+                                       std::abs(joy.dpad_x) >= 0.5 || std::abs(joy.dpad_y) >= 0.5);
+
+    const auto leave = [this](const char* why) {
+        autonomous_ = false;
+        external_ = ExternalCommand{};
+        if (olaf_walking_ && !olaf_stand_request_) {
+            olaf_stand_request_ = true;   // stand at the next touchdown, as after circle
+            olaf_stand_request_time_ = 0.0;
+            olaf_request_seq_ = 0;
+        }
+        std::cout << "[ArtiH1] joystick mode (" << why << ")" << std::endl;
+    };
+
+    if (autonomous_) {
+        if (safety_estop_) {
+            leave("emergency stop");
+        } else if (holding_) {
+            leave("fault hold");
+        } else if (!joy_ok) {
+            leave("pad lost");
+        } else if (pad_active) {
+            leave("pad input");
+        } else if (start_edge) {
+            leave("START");
+        }
+        return autonomous_;
+    }
+
+    if (start_edge) {
+        const bool stand_neutral = !olaf_walking_ && !olaf_stand_request_ && sticks_neutral;
+        if (safety_estop_ || holding_) {
+            std::cout << "[ArtiH1] autonomous mode refused: emergency stop or fault hold" << std::endl;
+        } else if (!stand_neutral) {
+            std::cout << "[ArtiH1] autonomous mode refused: stand still with the sticks released first" << std::endl;
+        } else {
+            autonomous_ = true;
+            external_revision_done_ = external_.revision;   // act only on targets that arrive from now on
+            std::cout << "[ArtiH1] autonomous mode: the I3 command drives the robot; any pad input takes over" << std::endl;
+        }
+    }
+    return autonomous_;
+}
+
+robot::ArtiH1::Status robot::ArtiH1::status() const {
+    Status s;
+    s.autonomous = autonomous_;
+    s.policy = olaf_walking_ ? kPolicyWalk : kPolicyStand;
+    s.switching = olaf_stand_request_;
+    s.estop = safety_estop_;
+    s.protective_stop = safety_protective_stop_ || safety_block_walk_ || holding_;
+    double err = 0.0;
+    for (std::size_t i = 0; i < 4; ++i) err = std::max(err, std::abs(olaf_g_[i] - olaf_g_target_[i]));
+    s.pose_settled = !olaf_walking_ && !olaf_stand_request_ && err < 0.01;
+    s.cmd = command_;
+    s.meas = olaf_meas_;
+    s.policy_switches = policy_switches_;
+    s.switch_command_seq = switch_command_seq_;
+    return s;
 }
