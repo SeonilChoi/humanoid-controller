@@ -10,8 +10,8 @@ namespace humanoid_controller {
 RosSafetyIO::RosSafetyIO(rclcpp::Node& node, const safety::safety_link_config_t& config)
     : node_(node), config_(config) {
     pub_ = node.create_publisher<msg::SafetyHostState>(topics::kSafetyHostState, topics::data_qos());
-    sub_ = node.create_subscription<msg::SafetyStatus>(
-        topics::kSafetyStatus, topics::data_qos(), [this](msg::SafetyStatus::ConstSharedPtr m) {
+    sub_ = node.create_subscription<humanoid_interfaces::msg::SafetyStatus>(
+        topics::kSafetyStatus, topics::data_qos(), [this](humanoid_interfaces::msg::SafetyStatus::ConstSharedPtr m) {
             std::lock_guard<std::mutex> lock(mutex_);
             status_ = *m;
             status_time_ = std::chrono::steady_clock::now();

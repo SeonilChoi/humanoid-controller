@@ -18,7 +18,7 @@
 #include <rclcpp/rclcpp.hpp>
 
 #include "humanoid_controller/msg/safety_host_state.hpp"
-#include "humanoid_controller/msg/safety_status.hpp"
+#include "humanoid_interfaces/msg/safety_status.hpp"
 #include "safety/safety_link.hpp"
 
 namespace humanoid_controller {
@@ -58,11 +58,11 @@ private:
 
     rclcpp::Publisher<msg::SafetyHostState>::SharedPtr pub_;
 
-    rclcpp::Subscription<msg::SafetyStatus>::SharedPtr sub_;
+    rclcpp::Subscription<humanoid_interfaces::msg::SafetyStatus>::SharedPtr sub_;
 
     mutable std::mutex mutex_;
 
-    std::optional<msg::SafetyStatus> status_;
+    std::optional<humanoid_interfaces::msg::SafetyStatus> status_;
 
     std::chrono::steady_clock::time_point status_time_{};
 

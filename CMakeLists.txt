@@ -15,6 +15,10 @@ find_package(yaml-cpp REQUIRED)
 find_package(Threads REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(pinocchio REQUIRED)
+# ESP32 safety link frame codec (humanoid-interfaces safety_frame/, the one copy shared with the firmware):
+# humanoid_interfaces::safety_frame from the colcon workspace (or a sourced one in a plain build). Without it
+# hardware/safety builds the codec from a humanoid-interfaces checkout (HUMANOID_INTERFACES_DIR).
+find_package(humanoid_interfaces QUIET)
 
 add_subdirectory(hardware)
 add_subdirectory(robot)
@@ -29,9 +33,9 @@ endif()
 
 # ROS 2 package (ros2/ros2.cmake): built when ROS 2 is sourced (colcon build); the robot runs only through it. A
 # plain cmake build without ROS 2 builds the libraries, the bench examples and the host tests.
-# ARTI-H1 adds the safety-link interfaces, the controller and safety-link nodes, its launch file and parameters.
+# ARTI-H1 adds the safety-link interface SafetyHostState (SafetyStatus is in humanoid_interfaces), the controller
+# and safety-link nodes, its launch file and parameters.
 set(HUMANOID_CONTROLLER_EXTRA_INTERFACES
-    msg/SafetyStatus.msg
     msg/SafetyHostState.msg
 )
 set(HUMANOID_CONTROLLER_EXTRA_INTERFACE_DEPS)

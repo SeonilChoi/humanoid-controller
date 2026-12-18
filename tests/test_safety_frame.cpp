@@ -1,11 +1,11 @@
-// Frame codec of the ESP32 safety link (hardware/safety/include/safety/proto/frame.h): CRC, encoder, streaming
+// Frame codec of the ESP32 safety link (humanoid-interfaces safety_frame/frame.h): CRC, encoder, streaming
 // parser and payload packers. No hardware.
 
 #include <cstdint>
 #include <cstring>
 #include <vector>
 
-#include "safety/proto/frame.h"
+#include "safety_frame/frame.h"
 
 #include "check.hpp"
 

@@ -3,12 +3,12 @@
 
 // Values the ESP32 safety board reports in ESP_STATUS, mirrored from humanoid-ws
 // arti-h1:firmware/safety-esp32/lib/safety_core/safety_core.h. The firmware and this file must change together;
-// bump PROTO_MAJOR in safety/proto/frame.h on any incompatible change.
+// bump PROTO_MAJOR in safety_frame/frame.h on any incompatible change.
 
 #include <cstdint>
 #include <string>
 
-#include "safety/proto/frame.h"
+#include "safety_frame/frame.h"
 
 namespace safety {
 

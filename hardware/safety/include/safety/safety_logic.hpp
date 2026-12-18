@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <limits>
 
-#include "safety/proto/frame.h"
+#include "safety_frame/frame.h"
 #include "safety/safety_proto.hpp"
 
 namespace safety {

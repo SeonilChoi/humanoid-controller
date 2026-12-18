@@ -7,7 +7,7 @@
 #include <string>
 #include <thread>
 
-#include "safety/proto/frame.h"
+#include "safety_frame/frame.h"
 #include "safety/safety_logic.hpp"
 #include "safety/safety_proto.hpp"
 
@@ -30,7 +30,7 @@ struct safety_link_config_t {
 
 safety_link_config_t load_safety_link_config(const std::string& file);
 
-// Host side of the serial link to the ESP32-S3 safety board (protocol: safety/proto/frame.h).
+// Host side of the serial link to the ESP32-S3 safety board (protocol: safety_frame/frame.h).
 // One thread owns the port: HOST_HELLO every hello_period_ms, HOST_CMD at cmd_rate_hz on a steady period, and it
 // parses ESP_HELLO / ESP_STATUS. The port is reopened after a USB drop. Opening the port may reset the ESP32 through
 // DTR / RTS; that is fine because it boots tripped.

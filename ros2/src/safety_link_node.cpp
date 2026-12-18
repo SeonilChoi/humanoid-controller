@@ -20,9 +20,9 @@
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "humanoid_controller/msg/safety_host_state.hpp"
-#include "humanoid_controller/msg/safety_status.hpp"
 #include "humanoid_controller/ros_safety_io.hpp"
 #include "humanoid_controller/topics.hpp"
+#include "humanoid_interfaces/msg/safety_status.hpp"
 #include "safety/safety_link.hpp"
 #include "safety/safety_proto.hpp"
 
@@ -40,7 +40,8 @@ public:
         link_ = std::make_unique<safety::SafetyLink>(safety::load_safety_link_config(config_file));
         link_->start();   // HOST_HELLO / HOST_CMD without power request until the controller asks
 
-        status_pub_ = create_publisher<msg::SafetyStatus>(topics::kSafetyStatus, topics::data_qos());
+        status_pub_ =
+            create_publisher<humanoid_interfaces::msg::SafetyStatus>(topics::kSafetyStatus, topics::data_qos());
         host_sub_ = create_subscription<msg::SafetyHostState>(
             topics::kSafetyHostState, topics::data_qos(),
             [this](msg::SafetyHostState::ConstSharedPtr m) { on_host_state(*m); });
@@ -94,7 +95,7 @@ private:
             RCLCPP_WARN(get_logger(), "controller host state stopped: power request off");
         }
         const safety::LinkView v = link_->view();
-        auto m = std::make_unique<msg::SafetyStatus>();
+        auto m = std::make_unique<humanoid_interfaces::msg::SafetyStatus>();
         m->stamp = now();
         m->port_open = v.port_open;
         m->hello_seen = v.hello_seen;
@@ -126,7 +127,7 @@ private:
 
     std::chrono::duration<double> host_state_timeout_{0.1};
 
-    rclcpp::Publisher<msg::SafetyStatus>::SharedPtr status_pub_;
+    rclcpp::Publisher<humanoid_interfaces::msg::SafetyStatus>::SharedPtr status_pub_;
 
     rclcpp::Subscription<msg::SafetyHostState>::SharedPtr host_sub_;
 
