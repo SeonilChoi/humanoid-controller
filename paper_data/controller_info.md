@@ -76,7 +76,7 @@
 - 체크리스트의 `arti_h1/scripts/tuning/sysid_analyze.py`는 이 PC에서 찾지 못했다. 실제 피팅 스크립트 이름은
   `sysid_sim.py`이며, 원래 `arti_h1` 프로젝트는 휴지통 사본에 JOURNAL만 남아 있다.
   피팅 결과 폴더 `logs/sysid_real2/fits2`도 찾지 못했다(서버에 남아 있는지 확인 필요).
-- 원본 측정 로그: 이 저장소 커밋 3042d60의 `sysid_logs.zip` (`git show 3042d60:sysid_logs.zip > sysid_logs.zip`).
+- 원본 측정 로그: 개발 PC의 `humanoid-ws-logs/sysid_logs_3042d60_20261023_updated.zip` (12-18에 git 기록에서 삭제됨).
   이전 게인으로 측정한 파일이 섞여 있으므로 CSV 헤더의 `kp_driver` / `kd_driver`로 현재 게인 파일만 고른다.
 - 측정 프로그램: 커밋 a54e5be (`example_sysid.cpp`, `config/sysid/ARTI-H1.yaml`).
 

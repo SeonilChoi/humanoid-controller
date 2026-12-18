@@ -30,8 +30,8 @@ The policies are trained in `/opt/isaac/projects/humanoid_sim` (successor of `ar
   change (for example `olaf_inekf.hpp`), compile a small test program against it with a local Eigen copy, and say
   clearly that the full build was not checked.
 - **Real logs:** `arti_h1_olaf_run_<YYYYMMDD_HHMMSS>.csv`, written on the robot. Logs are not kept in git: on 12-18
-  every run log up to 12-02 (olaf, velocity and hip roll runs) was removed from this branch's history
-  and archived on the dev PC as `humanoid-controller-arti-h1-logs-all-history.zip` (same paths inside). Commit ids in
+  every run log up to 12-02 (olaf, velocity and hip roll runs) and sysid_logs.zip were removed from the history and
+  archived on the dev PC under `humanoid-ws-logs/` (`humanoid-controller-arti-h1-logs-all-history.zip`, same paths inside). Commit ids in
   older notes that point at log commits are from before that rewrite.
 
 ## 3. Running
