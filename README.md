@@ -153,6 +153,42 @@ cd ~/humanoid_controller/build
 Robot classes, the robot executable and robot configs (`config/robot/<robot>/`) are on the
 generation branches: `arti-h1`, `arti-h2`, `arti-h3`. Check out the branch for your robot.
 
+## ROS 2 (Jazzy)
+
+The repository is also the ROS 2 package `humanoid_controller` (ament_cmake). Each hardware role is a node, written
+as a component, so a launch file loads them all into one container with intra-process communication:
+
+| Node (plugin) | Library | Topics / services |
+|---|---|---|
+| `motor_bus` (`humanoid_controller::MotorBusNode`) | `hardware/motor` | sub `motor_bus/commands` (MotorCommands), pub `motor_bus/states` (MotorStates, 500 Hz), srv `motor_bus/get_info`, `motor_bus/set_homing_offset` |
+| `imu` (`humanoid_controller::ImuNode`) | `hardware/sensor` | pub `imu/imu_<index>/data` (sensor_msgs/Imu), `imu/imu_<index>/temperature` (500 Hz), srv `imu/no_rotation_update` |
+| `joy` (`humanoid_controller::JoyNode`) | `hardware/joy` | pub `joy/state` (sensor_msgs/Joy, 100 Hz, only while the pad is connected; layout in `ros2/include/humanoid_controller/joy_layout.hpp`) |
+
+Each node reads the same hardware yaml as the plain programs (parameter `config_file`). The messages in `msg/` and
+`srv/` are package-local: they carry hardware data inside the robot only. A robot class reaches the hardware through
+`robot/core/robot_io.hpp`; the ROS 2 version of that interface (`ros2/src/ros_robot_io.cpp`) reads these topics, so
+the control code is the same with and without ROS 2. Controller nodes, robot launch files and robot parameters are
+on the generation branches.
+
+Build in a colcon workspace (ROS 2 Jazzy sourced, Setup steps 1-4 done):
+```bash
+mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
+ln -s ~/humanoid_controller .
+cd ~/ros2_ws
+colcon build --packages-select humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
+source install/setup.bash
+```
+If `lib/xspublic` was built before (plain build), run `make clean` there once: the Xsens libraries are now built
+with `-fPIC` so they can go into the shared component libraries.
+
+Hardware nodes only, paths relative to the directory you start from:
+```bash
+cd ~/humanoid_controller/build
+ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/robot/<robot>/robot.yaml
+```
+
+The plain cmake build above still works without ROS 2; it builds the libraries and the examples only.
+
 ## Troubleshooting
 
 ### Joystick axes look swapped

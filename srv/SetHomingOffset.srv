@@ -1,0 +1,5 @@
+# The current position of motor 'index' (motor id - 1) becomes its homing offset (MotorManager::set_homing_offset).
+uint8 index
+---
+bool success
+string message
