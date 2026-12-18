@@ -42,8 +42,8 @@ target_link_libraries(humanoid_ros2_common INTERFACE
     "${HUMANOID_CONTROLLER_TYPESUPPORT}"
 )
 
-# robot_io over the hardware nodes' topics, for controller nodes
-add_library(humanoid_ros_io SHARED ros2/src/ros_robot_io.cpp)
+# robot_io over the hardware nodes' topics, for controller nodes (static: linked into each controller component)
+add_library(humanoid_ros_io STATIC ros2/src/ros_robot_io.cpp)
 target_link_libraries(humanoid_ros_io PUBLIC humanoid_ros2_common motor sensor joy)
 
 # Hardware nodes. Each is a component (load it into a container) and also a standalone executable.
@@ -65,7 +65,7 @@ rclcpp_components_register_node(imu_node_component
     PLUGIN "humanoid_controller::ImuNode"
     EXECUTABLE imu_node)
 
-install(TARGETS humanoid_ros_io joy_node_component motor_bus_node_component imu_node_component
+install(TARGETS joy_node_component motor_bus_node_component imu_node_component
     LIBRARY DESTINATION lib
     ARCHIVE DESTINATION lib
     RUNTIME DESTINATION bin
