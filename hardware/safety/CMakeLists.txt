@@ -35,3 +35,17 @@ target_link_libraries(safety
 )
 
 target_compile_features(safety PUBLIC cxx_std_17)
+
+
+# Host-only tests of the frame codec and the host rules (tests/check.hpp from the shared tests)
+if(HUMANOID_CONTROLLER_TESTS)
+    add_executable(test_safety_frame tests/test_safety_frame.cpp)
+    target_include_directories(test_safety_frame PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    target_link_libraries(test_safety_frame PRIVATE safety_proto)
+    add_test(NAME safety_frame COMMAND test_safety_frame)
+
+    add_executable(test_safety_logic tests/test_safety_logic.cpp)
+    target_include_directories(test_safety_logic PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    target_link_libraries(test_safety_logic PRIVATE safety_proto)
+    add_test(NAME safety_logic COMMAND test_safety_logic)
+endif()

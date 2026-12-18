@@ -2,7 +2,7 @@
 // plus an open-loop replay of a replay_demo log. Every test logs all joints at loop_period_us to a CSV that
 // arti_h1/scripts/tuning/sysid_analyze.py turns into latency, PD response, friction and rotor inertia.
 //
-//   ./example_sysid <motor_config.yaml> <sysid_config.yaml> <output_dir>
+//   ./tools/sysid/sysid <motor_config.yaml> <sysid_config.yaml> <output_dir>
 //
 // Hang the robot (feet off the ground) before running. See config/sysid/ARTI-H1.yaml.
 

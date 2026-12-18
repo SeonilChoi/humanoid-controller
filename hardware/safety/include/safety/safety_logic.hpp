@@ -1,7 +1,7 @@
 #ifndef SAFETY_SAFETY_LOGIC_HPP_
 #define SAFETY_SAFETY_LOGIC_HPP_
 
-// Host-side rules of the ESP32 safety link, without any I/O, so the PC tests (tests/test_safety_logic.cpp) run them
+// Host-side rules of the ESP32 safety link, without any I/O, so the PC tests (hardware/safety/tests/test_safety_logic.cpp) run them
 // unchanged. Times are steady-clock milliseconds supplied by the caller.
 
 #include <atomic>

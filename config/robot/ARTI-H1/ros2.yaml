@@ -1,4 +1,4 @@
-# ROS 2 parameters of the ARTI-H1 launch (launch/arti_h1.launch.py). Paths are relative to the launch's workdir
+# ROS 2 parameters of the ARTI-H1 launch (ros2/arti_h1/launch/arti_h1.launch.py). Paths are relative to the launch's workdir
 # (default: the directory ros2 launch is started from; run it from build/).
 # The hardware yaml files are the ones the robot yaml names; nothing here replaces them. Keys are the nodes' full
 # names (root namespace).

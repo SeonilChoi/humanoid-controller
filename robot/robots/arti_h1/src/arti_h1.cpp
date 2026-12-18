@@ -18,14 +18,14 @@
 #include "joy/core/joy_interface.hpp"
 
 #include "sensor/core/imu.hpp"
-#include "robot/controllers/amp_controller.hpp"
+#include "robot/controllers/onnx_policy.hpp"
 
-#include "robot/robots/ARTI_H1.hpp"
+#include "arti_h1/arti_h1.hpp"
 
 namespace {
 
 constexpr std::size_t NUM_JOINTS = 12;
-// arti_h1_olaf ArtiH1OlafEnv (robot yaml policy.observation: olaf): walking 80, standing 79 (see ARTI_H1.hpp).
+// arti_h1_olaf ArtiH1OlafEnv (robot yaml policy.observation: olaf): walking 80, standing 79 (see arti_h1.hpp).
 constexpr std::size_t OLAF_WALK_OBSERVATION_SIZE = 80;
 constexpr std::size_t OLAF_STAND_OBSERVATION_SIZE = 79;
 constexpr auto STAND_UP_TIME = std::chrono::seconds(3);
@@ -106,9 +106,9 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
         foot_toe_offsets_.push_back(Eigen::Vector3d(foot.offset.data()));
     }
 
-    auto amp_controller = std::make_unique<controller::AmpController>(model_file_);
-    amp_controller_ = amp_controller.get();
-    controller_ = std::move(amp_controller);
+    auto walk_policy = std::make_unique<controller::OnnxPolicy>(model_file_);
+    walk_policy_ = walk_policy.get();
+    controller_ = std::move(walk_policy);
     controller_->initialize();
 
     const YAML::Node policy = YAML::LoadFile(config_file)["policy"];
@@ -124,7 +124,7 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
     if (olaf_obs_) {
         const YAML::Node olaf = YAML::LoadFile(config_file)["olaf"];
         if (!olaf) throw std::runtime_error("[ArtiH1::ArtiH1] policy.observation olaf needs an 'olaf' section.");
-        olaf_stand_controller_ = std::make_unique<controller::AmpController>(olaf["stand_model_file"].as<std::string>());
+        olaf_stand_controller_ = std::make_unique<controller::OnnxPolicy>(olaf["stand_model_file"].as<std::string>());
         olaf_stand_controller_->initialize();
         olaf_walk_period_ = olaf["walk_period"].as<double>();
         olaf_walk_start_phase_ = olaf["walk_start_phase"].as<double>();
@@ -1099,7 +1099,7 @@ void robot::ArtiH1::control() {
     if (!observation_.empty()) {
         // action_ = q_des (rad, policy order): default pose + scaled action + nominal gait at the next clock
         // phase, clamped to the training joint limits (hip_roll +-15 deg).
-        controller::AmpController* active = amp_controller_;
+        controller::OnnxPolicy* active = walk_policy_;
         if (olaf_obs_ && !olaf_walking_) active = olaf_stand_controller_.get();
         active->update(observation_, action_);
         if (olaf_obs_) {

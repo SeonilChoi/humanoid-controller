@@ -1,8 +1,8 @@
-# Hip roll static compliance test (examples/src/hardware/motor/example_hiproll_static.cpp), jig ARTI-H2/etc/hiproll_test.
+# Hip roll static compliance test (tools/hiproll_static/hiproll_static.cpp), jig ARTI-H2/etc/hiproll_test.
 #
 #   cd ~/humanoid_controller_olaf/build
-#   ./example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L
-#   ./example_hiproll_static ... --leg L --dry-run [--fast] [--fault link@120]     (no hardware opened, simulated rig)
+#   ./tools/hiproll_static/hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L
+#   ./tools/hiproll_static/hiproll_static ... --leg L --dry-run [--fast] [--fault link@120]     (no hardware opened, simulated rig)
 #
 # Units: joint side, URDF joint convention (motor.yaml axis / homing), rad, N*m, s. Isaac joint order:
 #   0 left_hip_yaw, 1 right_hip_yaw, 2 left_hip_roll, 3 right_hip_roll, 4 left_hip_pitch, 5 right_hip_pitch,
@@ -53,7 +53,7 @@ lifted:
 #   command clamp become start +- relative_range instead of the motor.yaml min / max (which assume a homed zero).
 #   Before starting: power the motors, put the tested leg by hand where the clamp plate holes meet the rail (roll and
 #   yaw about 0), leave it unclamped (axis calibration first).
-# homing: as robot::ArtiH1 / example_sysid; every joint is driven to its stopper, so only off the jig.
+# homing: as robot::ArtiH1 / tools/sysid; every joint is driven to its stopper, so only off the jig.
 # current: the pose at start-up becomes 0 (only if the legs were put exactly in the URDF zero pose by hand).
 zero_mode: current
 
@@ -71,7 +71,7 @@ move_speed: 0.1               # rad/s, peak joint speed of the slow minimum-jerk
 urdf_file: ../config/robot/ARTI-H1/robot.urdf   # copied into the run directory; the analysis takes the hip roll axis from it
 
 imu:
-  sensor_config: ../config/robot/ARTI-H1/sensor_exp.yaml   # Xsens (index 0) + iAHRS0 (1) + iAHRS1 (2); all must be plugged in
+  sensor_config: ../config/robot/ARTI-H1/sensor_hiproll_bench.yaml   # Xsens (index 0) + iAHRS0 (1) + iAHRS1 (2); all must be plugged in
   ref_index: 0                # pelvis Xsens MTi-3
   ref_mount_xyzw: [0.0, 0.0, 0.0, 1.0]   # Xsens frame in the pelvis frame (robot_olaf.yaml imu_body orientation, x y z w)
   rot_index: {L: 1, R: 2}     # rotation IMU on the tested roll housing back cover: SET THIS to the port actually used

@@ -1,4 +1,4 @@
-// arti_h1_controller node: the ARTI-H1 robot class (robot/robots/ARTI_H1, ONNX policies, state machine, fault hold,
+// arti_h1_controller node: the ARTI-H1 robot class (robot/robots/arti_h1, ONNX policies, state machine, fault hold,
 // safety reactions) on the hardware nodes, plus the thin I3 interface to the gateway / behaviour side.
 //
 // The control loop runs in this node's own thread on a steady clock at policy.control_dt (olaf: 50 Hz):
@@ -57,7 +57,7 @@
 #include "humanoid_interfaces/msg/joy_command.hpp"
 #include "humanoid_interfaces/msg/policy_switched.hpp"
 #include "humanoid_interfaces/msg/robot_status.hpp"
-#include "robot/robots/ARTI_H1.hpp"
+#include "arti_h1/arti_h1.hpp"
 
 namespace humanoid_controller {
 

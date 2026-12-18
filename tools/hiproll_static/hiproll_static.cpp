@@ -6,8 +6,8 @@
 // pelvis (rotation IMU on the roll housing vs the pelvis Xsens) give the compliance c = d(dq_e - dq_link) / d tau.
 // Only the tested hip roll gets a test signal; every other joint holds its pose with the walking gains (motor.yaml).
 //
-//   ./example_hiproll_static <motor.yaml> <hiproll_static.yaml> <output_dir> --leg L|R
-//   ./example_hiproll_static <motor.yaml> <hiproll_static.yaml> <output_dir> --leg L --dry-run [--fast] [--fault <name>@<t>]
+//   ./tools/hiproll_static/hiproll_static <motor.yaml> <hiproll_static.yaml> <output_dir> --leg L|R
+//   ./tools/hiproll_static/hiproll_static <motor.yaml> <hiproll_static.yaml> <output_dir> --leg L --dry-run [--fast] [--fault <name>@<t>]
 //
 // Phases (one set of files per phase, every stream on the host monotonic clock 't'):
 //   move_to_hold, axiscal_pre (3.1: 10 s still, 0.15 rad sine at 0.2 Hz x 3, 10 s still), clamp_attach (operator,
@@ -63,9 +63,9 @@ using SteadyClock = std::chrono::steady_clock;
 volatile std::sig_atomic_t g_sigint = 0;
 void on_sigint(int) { g_sigint = g_sigint + 1; }
 
-constexpr double HW_MARGIN = 0.05;  // rad kept inside motor.yaml min/max (as example_sysid)
+constexpr double HW_MARGIN = 0.05;  // rad kept inside motor.yaml min/max (as tools/sysid)
 
-// Homing constants, as robot::ArtiH1::home / example_sysid.
+// Homing constants, as robot::ArtiH1::home / tools/sysid.
 constexpr auto HOMING_PERIOD = std::chrono::milliseconds(10);
 constexpr auto HOMING_SETTLE_TIME = std::chrono::milliseconds(500);
 constexpr auto HOMING_TIMEOUT = std::chrono::seconds(15);
@@ -354,7 +354,7 @@ private:
     std::array<Command, N> cmd_{};
 };
 
-// Homing, copied from example_sysid (= robot::ArtiH1::home).
+// Homing, copied from tools/sysid (= robot::ArtiH1::home).
 void home(motor_manager::MotorManager& manager, motor_interface::motor_command_t* command, uint8_t index) {
     const auto& homing = manager.homing(index);
     const double dt = std::chrono::duration<double>(HOMING_PERIOD).count();

@@ -6,7 +6,7 @@ moved with the analysis settings; this test settles it.
 
 | Part | File |
 |---|---|
-| Test program | `examples/src/hardware/motor/example_hiproll_static.cpp` (+ header-only core `hiproll_static.hpp`) |
+| Test program | `tools/hiproll_static/hiproll_static.cpp` (+ header-only core `hiproll_static.hpp`) |
 | Sequence, gains, abort limits | `config/sysid/hiproll_static.yaml` |
 | Analysis | `tools/hiproll_static/analyze_hiproll_static.py` |
 
@@ -28,16 +28,16 @@ kinematics).
 ## Run (robot PC)
 
 ```bash
-cd ~/humanoid_controller_olaf/build && cmake .. && make -j2 example_hiproll_static
+cd ~/humanoid_controller_olaf/build && cmake .. && make -j2 hiproll_static
 # 1. dry run first: no hardware is opened, a simulated rig stands in (all prompts answered automatically)
-./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast
-./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast --fault link@90
+./tools/hiproll_static/hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast
+./tools/hiproll_static/hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L --dry-run --fast --fault link@90
 #    faults: torque velocity link pelvis temp other_torque comm_motor comm_imu, @ program time in s (procedure lifted:
 #    90 s = inside load_check, 120-250 s = load); tauff_ignored / torque_overread @0 show the check-run verdicts;
 #    wrong_direction @0 puts the one-sided stop on the other side (the check run must abort at the preload)
 # 2. the real test, one leg per run
-./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L
-./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg R
+./tools/hiproll_static/hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L
+./tools/hiproll_static/hiproll_static ../config/robot/ARTI-H1/motor.yaml ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg R
 # 3. analysis (any PC with numpy + matplotlib; SciencePlots for the paper style: pip install SciencePlots)
 python3 tools/hiproll_static/analyze_hiproll_static.py build/hiproll_logs/hiproll_<date>_<time>_L
 ```
@@ -101,14 +101,14 @@ The test uses only changes (Δq_e, Δq_l, δ), so c is unaffected. In this mode:
   others 0.3 rad), both for the command clamp and for the range abort.
 - The analysis takes the URDF hip roll axis at hip yaw 0 and says so in its README.
 
-`zero_mode: homing` (as example_sysid) is still there for a robot that is off the jig.
+`zero_mode: homing` (as tools/sysid) is still there for a robot that is off the jig.
 
 ### Before the first real run
 
 | Item | How |
 |---|---|
 | Dry run on the Jetson | the program was verified on the x86 dev PC only: run `--dry-run --fast` once to the end on the robot PC |
-| Rotation IMU port | `./examples/example_imu ../config/robot/ARTI-H1/sensor_exp.yaml`, turn the roll housing by hand: the iAHRS that moves is `imu.rot_index`; put the label's model in `imu.rot_model` |
+| Rotation IMU port | `./examples/example_imu ../config/robot/ARTI-H1/sensor_hiproll_bench.yaml`, turn the roll housing by hand: the iAHRS that moves is `imu.rot_index`; put the label's model in `imu.rot_model` |
 | Rotation IMU rate | in the same output the iAHRS samples must come well inside 50 ms (about 10 ms); otherwise the IMU timeout stops the test. The program also prints the measured interval at the end of every phase |
 | Clamp hole alignment | after homing, at the hold pose (roll and yaw 0), the clamp plate holes must meet the rail without force. Forcing them preloads the joint: stop (`q`) instead |
 
@@ -168,7 +168,7 @@ over 0.5 s, every joint is damped, and the program ends. A second Ctrl+C skips t
 | any other joint | \|τ\| > 80 % of `rated_torque` |
 | no new IMU sample (the drivers keep the last value, so a frozen value = lost link) | 50 ms |
 | one motor's (q, q̇, τ) bit-identical (`motor_stale_time`; a still motor, above all a coarse CubeMars ankle, can repeat values for > 50 ms), or `MotorManager::comm_fault` | 0.5 s |
-| (as example_sysid) position outside motor.yaml range, tracking error of held joints, driver error code | 0.3 rad |
+| (as tools/sysid) position outside motor.yaml range, tracking error of held joints, driver error code | 0.3 rad |
 
 `rated_torque` holds the URDF effort limits: 23.7 N·m is the GO-M8010-6 maximum torque, so 80 % = 19 N·m, ample for
 holding the hanging legs (the hip motor model is inferred, not recorded; replace if the datasheet differs). The

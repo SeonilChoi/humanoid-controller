@@ -7,7 +7,7 @@ with the e-stop in reach. Nothing here changes a motor setting.
 
 | Part | File |
 |---|---|
-| Test program | `examples/src/hardware/motor/example_comm_timeout.cpp` |
+| Test program | `tools/comm_timeout/comm_timeout.cpp` |
 | Motor settings it reads | `config/robot/ARTI-H1/motor.yaml` (read only) |
 
 **Principle.** The program drives one motor at a slow constant velocity (kp = 0, kd > 0), then sends nothing for a gap,
@@ -29,12 +29,12 @@ program prints, and put it near the middle of that range by hand first. The knee
 gravity makes the "return" slower but does not change the result. Do one GO-M8010-6 (RS-485) and one AK45-36 (CAN).
 
 ```bash
-cd ~/humanoid_controller_olaf/build && cmake .. && make -j2 example_comm_timeout
+cd ~/humanoid_controller_olaf/build && cmake .. && make -j2 comm_timeout
 # 1. dry run: no hardware is opened, a simulated motor with a 0.3 s timeout stands in (ratios ~1 up to 300 ms, then fall)
-./examples/example_comm_timeout ../config/robot/ARTI-H1/motor.yaml 7 ./timeout_dry.csv --dry-run
+./tools/comm_timeout/comm_timeout ../config/robot/ARTI-H1/motor.yaml 7 ./timeout_dry.csv --dry-run
 # 2. left knee (id 7, GO-M8010-6, range 2.0 rad: start it mid-range), then left ankle pitch (id 9, AK45-36, range 1.25 rad)
-./examples/example_comm_timeout ../config/robot/ARTI-H1/motor.yaml 7 ./timeout_go_m8010.csv --velocity 0.3 --max-travel 0.9
-./examples/example_comm_timeout ../config/robot/ARTI-H1/motor.yaml 9 ./timeout_ak45.csv --velocity 0.15 --max-travel 0.5
+./tools/comm_timeout/comm_timeout ../config/robot/ARTI-H1/motor.yaml 7 ./timeout_go_m8010.csv --velocity 0.3 --max-travel 0.9
+./tools/comm_timeout/comm_timeout ../config/robot/ARTI-H1/motor.yaml 9 ./timeout_ak45.csv --velocity 0.15 --max-travel 0.5
 ```
 
 Options: `--velocity` (joint rad/s, default 0.3), `--kd` (driver units, default the motor's kd), `--run-ms` (default

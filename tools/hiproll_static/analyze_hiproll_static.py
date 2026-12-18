@@ -3,7 +3,7 @@
 
     python3 tools/hiproll_static/analyze_hiproll_static.py <run_dir> [--out <dir>]
 
-<run_dir> is one directory written by example_hiproll_static (hiproll_<date>_<time>_<L|R>[_dryrun]). Writes to
+<run_dir> is one directory written by hiproll_static (hiproll_<date>_<time>_<L|R>[_dryrun]). Writes to
 <run_dir>/analysis (or --out): holds_<leg>.csv, axis_cal_<leg>.json, fit_<leg>.json, fig_delta_tau_<leg>.pdf,
 fig_residual_<leg>.pdf, README.md.
 
@@ -450,7 +450,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     warnings = []
     if meta["dry_run"]:
-        warnings.append("DRY RUN: the data are from the simulated rig (example_hiproll_static --dry-run), not a measurement")
+        warnings.append("DRY RUN: the data are from the simulated rig (hiproll_static --dry-run), not a measurement")
     if meta.get("zero_mode") == "none":
         warnings.append("zero_mode none: joint angles are raw encoder angles (no homing); the URDF axis is taken at hip yaw 0. "
                         "dq_e, dq_l, delta and c use only changes and are not affected")

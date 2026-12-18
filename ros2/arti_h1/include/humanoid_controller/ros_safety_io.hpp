@@ -1,7 +1,7 @@
 #ifndef HUMANOID_CONTROLLER_ROS_SAFETY_IO_HPP_
 #define HUMANOID_CONTROLLER_ROS_SAFETY_IO_HPP_
 
-// safety::SafetyIO over the safety_link node (ros2/src/safety_link_node.cpp), for a controller node.
+// safety::SafetyIO over the safety_link node (ros2/arti_h1/src/safety_link_node.cpp), for a controller node.
 //   feed() + set_host_state()  -> one SafetyHostState per controller tick (tick + 1 per feed). The safety_link node
 //                                 feeds the ESP32 heartbeat counter once per new tick, so a hung controller loop stops
 //                                 the counter even though the safety_link node keeps running.

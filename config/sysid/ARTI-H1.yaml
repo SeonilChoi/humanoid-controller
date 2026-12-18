@@ -1,6 +1,6 @@
-# System identification tests for ARTI-H1 (examples/src/hardware/motor/example_sysid.cpp).
+# System identification tests for ARTI-H1 (tools/sysid/sysid.cpp).
 #
-#   ./example_sysid ../config/robot/ARTI-H1/motor.yaml ../config/sysid/ARTI-H1.yaml ./sysid_logs
+#   ./tools/sysid/sysid ../config/robot/ARTI-H1/motor.yaml ../config/sysid/ARTI-H1.yaml ./sysid_logs
 #
 # HANG THE ROBOT so both feet are off the ground and nothing can hit the legs. Run one leg / one test at a
 # time the first time (comment the others out) and keep a hand on the power switch.

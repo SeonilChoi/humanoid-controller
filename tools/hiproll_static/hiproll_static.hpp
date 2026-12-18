@@ -1,5 +1,5 @@
 // Hip roll static compliance test: hardware-independent core (no yaml-cpp, no motor / sensor libraries), used by
-// example_hiproll_static.cpp. Holds the load sequence, the abort checks of the test guide (section 4), quaternion
+// hiproll_static.cpp. Holds the load sequence, the abort checks of the test guide (section 4), quaternion
 // helpers and the dry-run plant (simulated rig for checking the sequence and the abort conditions without power).
 #ifndef EXAMPLES_HIPROLL_STATIC_HPP_
 #define EXAMPLES_HIPROLL_STATIC_HPP_
@@ -19,7 +19,7 @@ constexpr int N = 12;
 constexpr double PI = 3.14159265358979323846;
 constexpr double DEG = PI / 180.0;
 
-// Isaac joint order = motor id - 1 (same as robot::ArtiH1, example_sysid).
+// Isaac joint order = motor id - 1 (same as robot::ArtiH1, tools/sysid).
 constexpr const char* kJointNames[N] = {
     "left_hip_yaw",     "right_hip_yaw",     "left_hip_roll",   "right_hip_roll",
     "left_hip_pitch",   "right_hip_pitch",   "left_knee",       "right_knee",
@@ -205,7 +205,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Abort conditions (guide section 4) plus the generic limits of example_sysid.
+// Abort conditions (guide section 4) plus the generic limits of tools/sysid.
 struct AbortCfg {
     double torque{11.0};              // |tau| of the tested hip roll, N*m (reported)
     double command_torque{13.0};      // |kp (q_des - q) + tau_ff| of the tested hip roll, N*m (independent of the reading)

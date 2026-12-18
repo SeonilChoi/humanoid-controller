@@ -1,5 +1,5 @@
-#ifndef ROBOT_ROBOTS_ARTI_H1_HPP_
-#define ROBOT_ROBOTS_ARTI_H1_HPP_
+#ifndef ARTI_H1_ARTI_H1_HPP_
+#define ARTI_H1_ARTI_H1_HPP_
 
 #include <array>
 #include <atomic>
@@ -17,8 +17,8 @@
 #include <Eigen/Geometry>
 
 #include "robot/core/robot.hpp"
-#include "robot/controllers/amp_controller.hpp"
-#include "robot/robots/olaf_inekf.hpp"
+#include "robot/controllers/onnx_policy.hpp"
+#include "arti_h1/olaf_inekf.hpp"
 #include "sensor/core/sensor_interface.hpp"
 #include "safety/safety_link.hpp"
 
@@ -169,7 +169,7 @@ private:
     std::vector<Eigen::Vector3d> foot_toe_offsets_;
 
     // Policy settings from the robot yaml 'policy' / 'olaf' (must match the training env, ArtiH1OlafEnv).
-    controller::AmpController* amp_controller_{nullptr};   // ONNX runner of the WALK policy (model_file)
+    controller::OnnxPolicy* walk_policy_{nullptr};   // ONNX runner of the WALK policy (model_file)
 
     std::array<double, 12> default_pose_{};   // first reference frame, policy order
 
@@ -344,7 +344,7 @@ private:
     std::array<double, 12> olaf_action_scale_{0.3, 0.3, 0.3, 0.3, 0.7, 0.7, 0.8, 0.8, 0.6, 0.6, 0.35, 0.35};
     template <typename MotorStatus>
     void olaf_switch_reset(const MotorStatus& motor_status);
-    std::unique_ptr<controller::AmpController> olaf_stand_controller_;
+    std::unique_ptr<controller::OnnxPolicy> olaf_stand_controller_;
     double olaf_walk_period_{0.8};
     double olaf_walk_start_phase_{0.92};
     double olaf_path_max_distance_{0.10};
@@ -413,4 +413,4 @@ private:
 
 } // namespace robot
 
-#endif // ROBOT_ROBOTS_ARTI_H1_HPP_
+#endif // ARTI_H1_ARTI_H1_HPP_
