@@ -16,7 +16,6 @@
 #include "humanoid_controller/joy_layout.hpp"
 #include "humanoid_controller/topics.hpp"
 #include "joy/joy_handler.hpp"
-#include "robot/core/optional_calls.hpp"
 
 namespace humanoid_controller {
 
@@ -42,7 +41,7 @@ public:
 
 private:
     void publish() {
-        const bool connected = robot_io::connected_of(*handler_);
+        const bool connected = handler_->connected();
         if (connected != was_connected_) {
             RCLCPP_INFO(get_logger(), "pad %s", connected ? "connected" : "lost");
             was_connected_ = connected;

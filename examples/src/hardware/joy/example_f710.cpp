@@ -38,7 +38,7 @@ const button_t BUTTONS[] = {
 
 int main(int argc, char* argv[]) {
     if (argc < 2) {
-        std::cerr << "Usage: " << argv[0] << " <config_file>   (e.g. ../config/robot/ARTI-H1/joy_f710.yaml)" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " <config_file>   (e.g. ../config/hardware/joy/f710.yaml)" << std::endl;
         return 1;
     }
 

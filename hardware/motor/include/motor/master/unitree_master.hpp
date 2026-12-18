@@ -121,7 +121,7 @@ public:
                 failures_[i] = 0;
             } catch (const std::exception& e) {
                 // repeated misses no longer stop the thread: keep sending the last command and keep retrying; the robot
-                // sees comm_lost() and holds its pose (ArtiH1::control)
+                // sees comm_lost() and holds its pose (the robot controller)
                 ++failures_[i];
                 if (failures_[i] < MAX_CONSECUTIVE_FAILURES) {
                     std::cerr << "[UnitreeMaster::update] id " << static_cast<int>(id) << ": " << e.what() << std::endl;

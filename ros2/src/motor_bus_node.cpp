@@ -29,7 +29,6 @@
 #include "humanoid_controller/topics.hpp"
 #include "motor/core/motor_interface.hpp"
 #include "motor/motor_manager.hpp"
-#include "robot/core/optional_calls.hpp"
 
 namespace humanoid_controller {
 
@@ -98,7 +97,7 @@ private:
         auto m = std::make_unique<msg::MotorStates>();
         m->stamp = now();
         m->running = manager_->is_running();
-        m->comm_fault = robot_io::comm_fault_of(*manager_);
+        m->comm_fault = manager_->comm_fault();
         m->position.resize(n_);
         m->velocity.resize(n_);
         m->torque.resize(n_);

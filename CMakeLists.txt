@@ -15,31 +15,33 @@ find_package(yaml-cpp REQUIRED)
 find_package(Threads REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(pinocchio REQUIRED)
-# ESP32 safety link frame codec (humanoid-interfaces safety_frame/, the one copy shared with the firmware):
-# humanoid_interfaces::safety_frame from the colcon workspace (or a sourced one in a plain build). Without it
-# hardware/safety builds the codec from a humanoid-interfaces checkout (HUMANOID_INTERFACES_DIR).
-find_package(humanoid_interfaces QUIET)
 
-add_subdirectory(hardware)
-add_subdirectory(robot)
-add_subdirectory(examples)
-
-# Host-only unit tests (no hardware, no ROS): ctest in the build directory, or colcon test
+# Host-only unit tests (no hardware, no ROS): ctest in the build directory, or colcon test. Shared tests are in
+# tests/, a robot's own tests in robot/robots/<robot>/.
 option(HUMANOID_CONTROLLER_TESTS "Build the host-only unit tests" ON)
 if(HUMANOID_CONTROLLER_TESTS)
     enable_testing()
+endif()
+
+# Top-level dependencies of a robot (find_package that its hardware or robot directories need, visible everywhere):
+# robot/robots/<robot>/dependencies.cmake, on the generation branches.
+file(GLOB HUMANOID_CONTROLLER_ROBOT_DEPENDENCIES ${CMAKE_CURRENT_SOURCE_DIR}/robot/robots/*/dependencies.cmake)
+foreach(robot_dependencies ${HUMANOID_CONTROLLER_ROBOT_DEPENDENCIES})
+    include(${robot_dependencies})
+endforeach()
+
+# Nothing below names a robot: hardware/, robot/robots/, tools/ and ros2/ pick up the directories a generation
+# branch adds (each with its own cmake file), so main and the generation branches share these lines.
+add_subdirectory(hardware)
+add_subdirectory(robot)
+add_subdirectory(examples)
+add_subdirectory(tools)
+if(HUMANOID_CONTROLLER_TESTS)
     add_subdirectory(tests)
 endif()
 
-# ROS 2 package (ros2/ros2.cmake): built when ROS 2 is sourced (colcon build); the robot runs only through it. A
-# plain cmake build without ROS 2 builds the libraries, the bench examples and the host tests.
-# ARTI-H1 adds the safety-link interface SafetyHostState (SafetyStatus is in humanoid_interfaces), the controller
-# and safety-link nodes, its launch file and parameters.
-set(HUMANOID_CONTROLLER_EXTRA_INTERFACES
-    msg/SafetyHostState.msg
-)
-set(HUMANOID_CONTROLLER_EXTRA_INTERFACE_DEPS)
-set(HUMANOID_CONTROLLER_EXTRA_ROS2 ${CMAKE_CURRENT_SOURCE_DIR}/ros2/arti_h1.cmake)
+# ROS 2 package (ros2/ros2.cmake): built when ROS 2 is sourced (colcon build). A plain cmake build without ROS 2
+# builds the libraries, the examples, the bench tools and the host tests.
 option(HUMANOID_CONTROLLER_ROS2 "Build the ROS 2 nodes when ament_cmake is found" ON)
 find_package(ament_cmake QUIET)
 if(HUMANOID_CONTROLLER_ROS2 AND ament_cmake_FOUND)

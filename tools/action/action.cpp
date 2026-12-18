@@ -32,7 +32,7 @@ constexpr const char* kMotorNames[motor_interface::MAX_MOTORS] = {
     "right_ankle_roll",
 };
 
-// motor.yaml kp / kd of each motor (driver units), the same motor_command_ gains ARTI-H1 walks with.
+// motor.yaml kp / kd of each motor (driver units), the same motor_command_ gains the robot walks with.
 void apply_gains(const motor_manager::MotorManager& motor_manager, motor_interface::motor_command_t* command, int n_motors) {
     for (int i = 0; i < n_motors; ++i) {
         command[i].kp = motor_manager.gains(static_cast<uint8_t>(i)).kp;

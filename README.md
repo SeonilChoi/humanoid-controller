@@ -18,6 +18,7 @@ It can talk to motors, sensors, and a joystick.
 | Status             | Hardware    |
 | ------------------ | ----------- |
 | :heavy_check_mark: | `Xsens MTi` |
+| :heavy_check_mark: | `iAHRS` |
 
 ### Joysticks
 
@@ -25,6 +26,24 @@ It can talk to motors, sensors, and a joystick.
 | ------------------ | ---------- |
 | :heavy_check_mark: | `DualSense` |
 | :heavy_check_mark: | `Logitech F710` (switch on X, MODE LED off) |
+
+## Layout
+
+| Path | What |
+|---|---|
+| `hardware/` | shared hardware libraries: `motor`, `sensor`, `joy` (and the boards a generation branch adds) |
+| `robot/include/robot/core`, `robot/include/robot/controllers` | shared robot core (`Robot`, `robot_io`, kinematics) and the ONNX policy runner (`onnx_policy`) |
+| `robot/robots/<robot>/` | one robot's code, tests and README (generation branches only) |
+| `ros2/` | ROS 2 part: `ros2.cmake`, the hardware nodes, the ROS `robot_io`, the I3 arbiter; `ros2/<robot>/` holds a robot's nodes, cmake and launch files (generation branches only) |
+| `config/hardware/` | example yaml per driver; `config/robot/<robot>/` holds a robot's configs (generation branches only) |
+| `examples/` | small driver demos |
+| `tools/<name>/` | bench tools: program, CMakeLists.txt, README and analysis scripts together |
+| `tests/` | shared host-only tests (`ctest`); `tests/check.hpp` is the check helper every test uses |
+| `third_party/xspublic` | vendored Xsens SDK, built by CMake with its own Makefiles |
+| `launch/`, `msg/`, `srv/` | launch file of the hardware nodes, package-local interfaces |
+
+No shared cmake file names a robot: `hardware/`, `robot/robots/`, `tools/` and `ros2/` pick up the directories a
+generation branch adds, so main merges into a generation branch without touching the same lines.
 
 ## Clone
 ```bash
@@ -87,8 +106,8 @@ cd ~/humanoid_controller/requirements
 
 ## Build
 
-Build the libraries, the bench programs and the host tests. CMake also builds the Xsens library. The robot itself
-runs only on ROS 2 (section "Robot (ARTI-H1)" below).
+Build the libraries, the examples, the bench tools and the host tests. CMake also builds the Xsens library
+(`third_party/xspublic`).
 
 Make sure the environment variables from Setup are still set.
 ```bash
@@ -108,8 +127,9 @@ After a successful build, you will find these programs:
 - `build/examples/example_xsens` — test the Xsens IMU
 - `build/examples/example_imu` — test every IMU in a sensor config (Xsens, iAHRS, several at once)
 - `build/examples/example_dualsense` — test the joystick
-- `build/examples/example_f710 ../config/robot/ARTI-H1/joy_f710.yaml` — test the Logitech F710 key mapping
-- `build/examples/example_hiproll_static` — hip roll static compliance test on the jig (`tools/hiproll_static/README.md`; `--dry-run` without hardware)
+- `build/examples/example_f710` — test the Logitech F710 key mapping
+- `build/tools/<name>/<name>` — bench tools (`tools/<name>/`), e.g. `build/tools/comm_timeout/comm_timeout`
+- `ctest --output-on-failure` — host-only tests
 
 Run the commands from `build/`. Press `Ctrl+C` to stop.
 
@@ -141,8 +161,6 @@ so use `period: 10000` or more. The driver reopens the port after an unplug.
 The CP2102 adapters of the iAHRS all report serial `0001`, so the udev rules name them by USB port
 (`/dev/iAHRS0` = port 1-1.2, `/dev/iAHRS1` = port 1-1.3, `/dev/iAHRS2` = port 1-1.1, `/dev/iAHRS3` = port 1-1.4). Keep each IMU on its port, or edit `KERNELS` in
 `requirements/udev-rules.sh` (`udevadm info -q property -n /dev/ttyUSBx | grep ID_PATH`).
-To use an iAHRS as the robot's body IMU, set the `imu_body` index in `config/robot/ARTI-H1/sensor.yaml` to an
-`iahrs` entry (the iAHRS has no gyro bias command; `--imu-calib` still averages the bias in the controller).
 
 ### Joystick test
 
@@ -153,7 +171,7 @@ udevadm info -a /dev/input/js0 | grep -E 'DRIVER'
 
 You will see `hid-generic` or `hid-playstation`.
 Then set `axis_layout` in `config/hardware/joy/dualsense.yaml`
-(and in `config/robot/ARTI-H1/joy.yaml` if you run the robot):
+(and in the robot's `joy.yaml` on its generation branch):
 
 - `hid-generic` → `generic`
 - `hid-playstation` → `playstation`
@@ -168,102 +186,13 @@ axis_layout: generic
 ```bash
 cd ~/humanoid_controller/build
 ./examples/example_dualsense ../config/hardware/joy/dualsense.yaml
+./examples/example_f710 ../config/hardware/joy/f710.yaml
 ```
 
-### Robot (ARTI-H1)
-
-Branch `arti-h1` runs the Olaf method (arXiv 2512.16705; training project
-[ARTI-H1-Olaf](https://github.com/SeonilChoi/ARTI-H1-Olaf)) with separate walking and standing policies, on ROS 2
-only. The robot class runs as the component `humanoid_controller::ArtiH1ControllerNode` (`arti_h1_controller`) next
-to the hardware nodes and the ESP32 safety link node (`humanoid_controller::SafetyLinkNode`, `safety_link`), all in
-one container (`launch/arti_h1.launch.py`, parameters `config/robot/ARTI-H1/ros2.yaml`, robot yaml
-`config/robot/ARTI-H1/robot_olaf.yaml`). The control loop runs in the node's own thread (steady clock,
-`policy.control_dt`, 50 Hz); the ESP32 heartbeat counter advances only from that loop. `humanoid_interfaces`
-(humanoid-interfaces/ros2/humanoid_interfaces) must be in the same colcon workspace.
-
-```bash
-cd ~/ros2_ws && colcon build --packages-up-to humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
-source install/setup.bash
-cd ~/humanoid_controller/build      # relative paths in the yaml files resolve from here
-ros2 launch humanoid_controller arti_h1.launch.py              # starts STAND; pad cross = WALK, circle = STAND
-ros2 launch humanoid_controller arti_h1.launch.py observe:=true                # state estimate / observation, no policy
-ros2 launch humanoid_controller arti_h1.launch.py safety_link:=../config/robot/ARTI-H1/safety_link.yaml
-ros2 launch humanoid_controller arti_h1.launch.py imu_test_only:=true          # IMU test, no motors
-```
-
-| Launch argument | Parameter (`arti_h1_controller`) | Meaning |
-|---|---|---|
-| `robot_config:=F` | `robot_config_file` | robot yaml (default `robot_olaf.yaml`) |
-| `model_file:=F` | `model_file` | walking ONNX instead of the yaml `model_file` (the log file name gets the model name) |
-| `observe:=true` | `observe` | home, hold the default pose, print the observation at 5 Hz |
-| `no_torque:=true` | `no_torque` | home-offset check on the jig, below |
-| `imu_calibration:=on/off` | `imu_calibration` | IMU stabilisation forced on / off (default `yaml`: `policy.imu_still_time`) |
-| `imu_test_only:=true` | `imu_test_only` | IMU test without motors, below |
-| `safety_link:=F` | `use_safety_link`, `safety_link_config_file` | ESP32 safety link (default: the robot yaml `safety_link_config_file`; `none` = off) |
-| - | `start_delay` | s between homing and the policy (10) |
-| `i3:=true` | `i3.enable` | autonomous mode, below |
-
-**On a fault** (11-13): an IMU stop (no new MTi samples for `policy.imu_stale_time`), a motor link fault (a Unitree
-motor missing 5 replies in a row, or a serial write / timeout error) or, with `policy.joy_loss_hold: true`, a lost
-joystick does not damp the joints and exit. Instead the policy stops, every joint holds its last target with the
-policy kp / kd and moves to the default stance over `policy.fault_settle_time` (1 s; 0 = freeze where it was), and the
-controller keeps running and logging. By default (`joy_loss_hold: false`) a lost joystick is only logged: the policy
-keeps running on the zero command (stands) and walks again once the pad reconnects. The terminal prints
-`[ArtiH1] t=... s FAULT: ...` (and `cleared: ...` if it comes back; the hold stays, restart to walk again); the CSV
-column `fault` has the bits 1 IMU, 2 motor link, 4 joystick, 8 holding. What to do: support the robot, read the FAULT
-line, then `Ctrl+C` (the log is flushed) and fix the cause before restarting. A fall (tilt > `policy.max_tilt`) still
-damps the joints and ends the launch, and a link fault during homing still aborts homing.
-
-**Home-offset check on the jig** (`no_torque:=true`): the robot homes as usual (keep it in the air), then **every leg
-motor goes limp** (kp 0, damping only; no policy). **Support the robot**, put it on the jig so that every joint sits at
-its zero (URDF zero), and keep it still. Every 0.5 s it prints, per joint, the ~2 s average reading (should be 0 on the
-jig), the motor id, its homing_offset now -> suggested (offset - reading), and right - left per joint pair. Copy the
-suggestions into motor.yaml once the numbers are steady, then home again and re-check (the readings should be near
-0). Ctrl+C stops.
-
-**IMU test without motors** (`imu_test_only:=true`): only the imu node and the controller run (no motor bus, pad or
-safety link). Every IMU in the robot yaml `sensors` list is logged at `policy.control_dt` to
-`<log_file>_imu_<stamp>.csv` and printed at 5 Hz (roll / pitch / yaw, gyro, |acc|, temperature); an IMU rotating faster
-than 30 deg/s is marked `<== MOVING`, so turning one sensor by hand shows its name and index.
-
-**Olaf controller.** `policy.observation: olaf` (the only observation this controller supports) loads two ONNX models:
-`model_file` (walking, 80-D obs) and `olaf.stand_model_file` (standing, 79-D). Both observe the pelvis pose and
-velocity relative to a *path frame*, so the controller runs:
-
-* a state estimate (`ArtiH1::olaf_estimate`): the paper's contact-aided invariant EKF (Hartley et al. [42],
-  `robot/robots/olaf_inekf.hpp`). It propagates on the MTi-3 gyro and accelerometer and corrects with the leg
-  kinematics of each sole in contact (contact = within 12 mm of the lowest sole). It starts from the MTi-3 attitude on
-  the first 3 control steps. Its pelvis orientation, position and velocity go into the observation.
-* the path frame and the clock (`olaf_advance`). WALK integrates the stick path velocity. STAND converges to the
-  feet midpoint with τ 0.5 s. Either way the frame is kept within 0.10 m / 0.35 rad of the pelvis.
-
-* the runtime chain of the paper (Sec. VII-C). The policy runs at 50 Hz (`policy.control_dt: 0.02`). A 600 Hz servo
-  thread ramps linearly from the previous q_des to the new one over the control period (first-order hold), applies
-  the 5.24 rad/s slew limit and a 37.5 Hz first-order low-pass, and writes the motor commands. The Unitree bus
-  (8 ms master period) samples that signal at 125 Hz.
-
-The training env builds the actor observation with the same filter (`olaf/inekf.py`; the C++ and torch versions
-agree to 1e-14 on the same input), and simulates the same runtime chain with 600 Hz physics, so the policy is
-trained on both. Motor temperatures are observed, clipped to [70, 85] °C (below 70 °C they all read −1).
-
-Stick mapping:
-
-| Mode | Control |
-|---|---|
-| WALK | Left stick: vx / vy. Right stick left/right: turn. Ranges vx −0.12..0.15 m/s, vy ±0.068 m/s, wz ±0.4 rad/s, projected onto the reference clips as in training |
-| STAND | Left stick: trunk pitch / roll. Right stick: trunk yaw / height (dz −3..+1.5 cm) |
-
-The CSV adds the columns `olaf_walk`, `est_*`, `path_*`, `contact_l/r` and `g0..g3`. The ONNX files come from
-`scripts/export_onnx.py` in the training project (`agent_olaf_walk.onnx`, `agent_olaf_stand.onnx`,
-`olaf_walk_keys.yaml`). Only the two models `robot_olaf.yaml` names are kept in `config/robot/ARTI-H1/`.
-
-I3 (`humanoid_interfaces` 1.0): the controller subscribes `/humanoid/joy_command` and `/humanoid/gateway_heartbeat`
-and publishes `/humanoid/robot_status` (every control tick), `/humanoid/policy_switched` and
-`/humanoid/robot_heartbeat` (10 Hz). It starts in joystick mode and gateway commands do nothing. With `i3:=true`,
-START on the pad while standing with the sticks released switches to autonomous mode: accepted commands (fresh
-gateway heartbeat, request WALK / STAND / NONE, `valid_for` > 0) then replace the sticks and cross / circle. Any pad
-input, a lost pad, a fault hold or an emergency stop returns to joystick mode at once (a walking robot then stands at
-the next touchdown).
+### Robot
+Robot code (`robot/robots/<robot>/`, with its own README), its nodes and launch files (`ros2/<robot>/`) and its
+configs (`config/robot/<robot>/`) are on the generation branches: `arti-h1`, `arti-h2`, `arti-h3`. Check out the
+branch for your robot.
 
 ## ROS 2 (Jazzy)
 
@@ -276,11 +205,11 @@ as a component, so a launch file loads them all into one container with intra-pr
 | `imu` (`humanoid_controller::ImuNode`) | `hardware/sensor` | pub `imu/imu_<index>/data` (sensor_msgs/Imu), `imu/imu_<index>/temperature` (500 Hz), srv `imu/no_rotation_update` |
 | `joy` (`humanoid_controller::JoyNode`) | `hardware/joy` | pub `joy/state` (sensor_msgs/Joy, 100 Hz, only while the pad is connected; layout in `ros2/include/humanoid_controller/joy_layout.hpp`) |
 
-Each node reads the same hardware yaml as the bench programs (parameter `config_file`). The messages in `msg/` and
+Each node reads the same hardware yaml as the examples (parameter `config_file`). The messages in `msg/` and
 `srv/` are package-local: they carry hardware data inside the robot only. A robot class reaches the hardware through
 `robot/core/robot_io.hpp`; the ROS 2 version of that interface (`ros2/src/ros_robot_io.cpp`) reads these topics, so
 the control code is the same with and without ROS 2. Controller nodes, robot launch files and robot parameters are
-on the generation branches.
+on the generation branches (`ros2/<robot>/`).
 
 Build in a colcon workspace (ROS 2 Jazzy sourced, Setup steps 1-4 done):
 ```bash
@@ -290,16 +219,17 @@ cd ~/ros2_ws
 colcon build --packages-select humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 ```
-If `lib/xspublic` was built before (plain build), run `make clean` there once: the Xsens libraries are now built
-with `-fPIC` so they can go into the shared component libraries.
+The Xsens libraries are built with `-fPIC` in `third_party/xspublic` so they can go into the shared component
+libraries. A tree that built them before in `hardware/sensor/lib/xspublic` (the old place) can delete that directory.
 
 Hardware nodes only, paths relative to the directory you start from:
 ```bash
 cd ~/humanoid_controller/build
-ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/robot/ARTI-H1/robot_olaf.yaml
+ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/robot/<robot>/<robot yaml>
 ```
 
-The plain cmake build above works without ROS 2; it builds the libraries, the bench programs and the host tests.
+The plain cmake build above works without ROS 2; it builds the libraries, the examples, the bench tools and the host
+tests.
 
 ## Troubleshooting
 
@@ -362,7 +292,7 @@ echo -e 'slcan\ngs_usb' | sudo tee /etc/modules-load.d/can-extra.conf
 ```
 
 Bring up the CAN interface.
-Use the same name as in your motor config. For example, `config/robot/ARTI-H1/motor.yaml` uses `can1`.
+Use the same name as in your motor config. For example, a robot motor config may use `can1`.
 After the udev rules, the CANable adapter may appear as `/dev/CANable`.
 ```bash
 sudo slcand -o -c -s8 /dev/CANable can1

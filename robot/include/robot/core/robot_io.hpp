@@ -23,7 +23,6 @@
 #include "sensor/sensor_manager.hpp"
 #include "joy/core/joy_interface.hpp"
 #include "joy/joy_handler.hpp"
-#include "robot/core/optional_calls.hpp"
 
 namespace robot_io {
 
@@ -109,7 +108,7 @@ public:
 
     bool is_running() const override { return manager_.is_running(); }
 
-    bool comm_fault() const override { return comm_fault_of(manager_); }
+    bool comm_fault() const override { return manager_.comm_fault(); }
 
     const motor_interface::motor_homing_t& homing(uint8_t index) const override { return manager_.homing(index); }
 
@@ -145,7 +144,7 @@ public:
     }
 
     bool no_rotation_update(uint8_t index, uint16_t seconds) override {
-        return no_rotation_update_of(manager_.sensor<sensor_interface::Imu>(index), seconds);
+        return manager_.sensor<sensor_interface::Imu>(index).no_rotation_update(seconds);
     }
 
     sensor_manager::SensorManager& manager() { return manager_; }
@@ -164,7 +163,7 @@ public:
 
     void read(joy_interface::joy_data_t& data) override { handler_.read(data); }
 
-    bool connected() const override { return connected_of(handler_); }
+    bool connected() const override { return handler_.connected(); }
 
 private:
     joy_handler::JoyHandler handler_;

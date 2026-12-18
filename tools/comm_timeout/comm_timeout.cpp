@@ -9,7 +9,7 @@
 // Each trial drives the motor back to its start position before the next one, so it never strays further than
 // velocity * (run + gap) from where it started. Nothing in the motor is configured: only ordinary MIT / FOC commands.
 //
-// Usage: example_comm_timeout <motor.yaml> <motor_id> <out.csv> [--velocity V] [--kd KD] [--run-ms R]
+// Usage: comm_timeout <motor.yaml> <motor_id> <out.csv> [--velocity V] [--kd KD] [--run-ms R]
 //                             [--gaps 50,100,200,500,1000,2000] [--max-travel RAD] [--dry-run]
 //   V, RAD are joint-side rad/s and rad. KD is in driver units (default: the motor's kd in motor.yaml).
 
@@ -81,7 +81,7 @@ std::vector<int> parse_gaps(const std::string& s) {
 
 Options parse(int argc, char** argv) {
     if (argc < 4) {
-        throw std::runtime_error("usage: example_comm_timeout <motor.yaml> <motor_id> <out.csv> [--velocity V] [--kd KD] "
+        throw std::runtime_error("usage: comm_timeout <motor.yaml> <motor_id> <out.csv> [--velocity V] [--kd KD] "
                                  "[--run-ms R] [--gaps 50,100,...] [--max-travel RAD] [--dry-run]");
     }
     Options o;

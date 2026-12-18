@@ -2,7 +2,7 @@
 
 #include <onnxruntime_cxx_api.h>
 
-#include "robot/controllers/amp_controller.hpp"
+#include "robot/controllers/onnx_policy.hpp"
 
 namespace {
 
@@ -19,8 +19,8 @@ std::size_t shape_size(std::vector<int64_t>& shape) {
 
 }
 
-struct controller::AmpController::Impl {
-    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "AmpController"};
+struct controller::OnnxPolicy::Impl {
+    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "OnnxPolicy"};
     Ort::SessionOptions session_options;
     std::unique_ptr<Ort::Session> session;
     Ort::MemoryInfo memory_info{
@@ -36,18 +36,18 @@ struct controller::AmpController::Impl {
     std::vector<float> output;
 };
 
-controller::AmpController::AmpController(const std::string& model_file)
+controller::OnnxPolicy::OnnxPolicy(const std::string& model_file)
 : model_file_(model_file) {}
 
-controller::AmpController::~AmpController() {
+controller::OnnxPolicy::~OnnxPolicy() {
     shutdown();
 }
 
-void controller::AmpController::initialize() {
+void controller::OnnxPolicy::initialize() {
     if (initialized_) return;
 
     if (model_file_.empty()) {
-        throw std::runtime_error("[AmpController::initialize] Empty model file.");
+        throw std::runtime_error("[OnnxPolicy::initialize] Empty model file.");
     }
 
     impl_ = std::make_unique<Impl>();
@@ -65,7 +65,7 @@ void controller::AmpController::initialize() {
     const auto input_name = impl_->session->GetInputNameAllocated(0, allocator);
     impl_->input_name = input_name.get();
 
-    // arti_h1 scripts/pt_to_onnx.py exports ("actions", "q_des"): send q_des to the motors, feed actions back.
+    // The policy export script exports ("actions", "q_des"): send q_des to the motors, feed actions back.
     std::size_t output_index = 0;
     const std::size_t n_outputs = impl_->session->GetOutputCount();
     for (std::size_t i = 0; i < n_outputs; ++i) {
@@ -92,18 +92,18 @@ void controller::AmpController::initialize() {
     initialized_ = true;
 }
 
-void controller::AmpController::shutdown() {
+void controller::OnnxPolicy::shutdown() {
     impl_.reset();
     initialized_ = false;
 }
 
-void controller::AmpController::update(const std::vector<double>& observation, std::vector<double>& action) {
+void controller::OnnxPolicy::update(const std::vector<double>& observation, std::vector<double>& action) {
     if (!initialized_ || !impl_ || !impl_->session) {
-        throw std::runtime_error("[AmpController::update] Not initialized.");
+        throw std::runtime_error("[OnnxPolicy::update] Not initialized.");
     }
 
     if (observation.size() != impl_->input.size()) {
-        throw std::runtime_error("[AmpController::update] Observation size mismatch.");
+        throw std::runtime_error("[OnnxPolicy::update] Observation size mismatch.");
     }
 
     for (std::size_t i = 0; i < observation.size(); ++i) {

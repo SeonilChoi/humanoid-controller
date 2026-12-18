@@ -24,7 +24,6 @@
 
 #include "humanoid_controller/srv/no_rotation_update.hpp"
 #include "humanoid_controller/topics.hpp"
-#include "robot/core/optional_calls.hpp"
 #include "sensor/core/imu.hpp"
 #include "sensor/core/sensor_interface.hpp"
 #include "sensor/sensor_manager.hpp"
@@ -66,8 +65,7 @@ public:
                     r->message = "no IMU with index " + std::to_string(q->index);
                     return;
                 }
-                r->success = robot_io::no_rotation_update_of(manager_->sensor<sensor_interface::Imu>(q->index),
-                                                             q->seconds);
+                r->success = manager_->sensor<sensor_interface::Imu>(q->index).no_rotation_update(q->seconds);
                 if (!r->success) r->message = "this IMU has no no-rotation update";
             });
         timer_ = create_wall_timer(std::chrono::duration<double>(1.0 / rate), [this] { publish(); });

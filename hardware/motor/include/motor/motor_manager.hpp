@@ -37,7 +37,7 @@ public:
     bool is_running() const { return running_.load(); }
 
     // link fault: a master update threw (serial write / timeout) in its last cycle, or a motor missed too many replies
-    // in a row. The motor threads keep running and retrying (the robot holds its pose, see ArtiH1::control).
+    // in a row. The motor threads keep running and retrying (the robot controller holds its pose).
     bool comm_fault() const;
 
     const motor_interface::motor_homing_t& homing(uint8_t index) const { return homing_[index]; }
