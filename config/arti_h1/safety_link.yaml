@@ -1,0 +1,14 @@
+# ESP32-S3 safety board link (host side: hardware/safety). Used with
+#   ros2 launch humanoid_controller arti_h1.launch.py safety_link:=../config/arti_h1/safety_link.yaml
+# Protocol: humanoid-interfaces safety_frame/frame.h (one copy, shared with the firmware; PROTO_MAJOR must match).
+# The ESP32's own heartbeat timeout (hb_timeout_ms, 100 ms) is set in the firmware, not here.
+device: /dev/esp32_safety      # udev symlink, requirements/udev-rules.sh
+baud: 460800                   # 8N1 raw
+cmd_rate_hz: 50                # HOST_CMD rate (steady period)
+hello_period_ms: 1000          # HOST_HELLO period
+status_timeout_ms: 200         # no ESP_STATUS for longer = link lost = emergency stop
+loop_timeout_ms: 60            # the HOST_CMD counter stops when the main loop has not run for this long
+rearm_hold_ms: 1000            # re-arm: hold L1 + R1 + triangle (F710: LB + RB + Y)
+tof_cal_hold_ms: 1000          # ToF floor calibration: hold L1 + R1 + square (F710: LB + RB + X), standing only
+tof_cal_pulse_ms: 200          # CMD_TOF_CAL stays set this long per request
+motor_power_timeout: 10.0      # s: after the ESP32 reports ARMED the motors must answer within this
