@@ -23,6 +23,7 @@ target_link_libraries(robot PUBLIC
     motor
     sensor
     joy
+    safety
     controller
     yaml-cpp
     Eigen3::Eigen

@@ -14,13 +14,18 @@ KERNEL=="ttyUSB*", KERNELS=="1-1.4", ATTRS{idVendor}=="10c4", ATTRS{idProduct}==
 ACTION=="add", SUBSYSTEM=="usb-serial", ATTR{latency_timer}="1"
 # Logitech F710 receiver, XInput mode (switch on X): read with libusb, no kernel driver.
 SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c21f", MODE="0666"
+# ESP32-S3 safety board (DevKitC UART USB port; the firmware builds with ARDUINO_USB_CDC_ON_BOOT=0). The bridge is a
+# CP2102N (10c4:ea60, the same IDs as the iAHRS, ttyUSB*) or a CH343 (1a86:55d3, ttyACM*) depending on the board
+# revision, so match its serial number (udevadm info -a -n /dev/ttyUSBx | grep serial) and uncomment one line:
+# KERNEL=="ttyUSB*", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ATTRS{serial}=="<serial>", MODE="0666", SYMLINK+="esp32_safety"
+# KERNEL=="ttyACM*", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d3", ATTRS{serial}=="<serial>", MODE="0666", SYMLINK+="esp32_safety"
 EOF
 
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 sleep 1
 
-for dev in /dev/Unitree /dev/Dynamixel /dev/CANable /dev/Xsens /dev/iAHRS0 /dev/iAHRS1 /dev/iAHRS2 /dev/iAHRS3; do
+for dev in /dev/Unitree /dev/Dynamixel /dev/CANable /dev/Xsens /dev/esp32_safety /dev/iAHRS0 /dev/iAHRS1 /dev/iAHRS2 /dev/iAHRS3; do
     if [[ -e "$dev" ]]; then
         sudo chmod 777 "$dev"
     fi

@@ -19,7 +19,7 @@ void on_sigint(int) { running = 0; }
 int main(int argc, char* argv[])
 {
     const auto usage = [&]() {
-        std::cerr << "Usage: " << argv[0] << " <config_file> [--ppo | --model <file.onnx>] [--observe | --no-torque | --blind-imu] [--imu-calib | --no-imu-calib] [--no-homing]" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " <config_file> [--ppo | --model <file.onnx>] [--observe | --no-torque | --blind-imu] [--imu-calib | --no-imu-calib] [--no-homing] [--safety-link <safety_link.yaml>]" << std::endl;
         std::cerr << "  --ppo        run the RL-only (PPO) policy: robot.yaml ppo_model_file instead of model_file (AMP)" << std::endl;
         std::cerr << "  --model F    run the ONNX policy F instead of robot.yaml model_file (same obs / q_des interface)" << std::endl;
         std::cerr << "  --observe    home, stand in the default pose and print the observation at 5 Hz (no policy)" << std::endl;
@@ -33,6 +33,9 @@ int main(int argc, char* argv[])
         std::cerr << "  --no-homing  IMU test only: the motor ports and the joystick are NOT opened (no homing, no torque, no policy);" << std::endl;
         std::cerr << "               every IMU in robot.yaml 'sensors' is logged at policy.control_dt and printed at 5 Hz" << std::endl;
         std::cerr << "               (the rotating one is marked). No IMU stabilisation in this mode." << std::endl;
+        std::cerr << "  --safety-link F  ESP32 safety board link config (e.g. ../config/robot/ARTI-H1/safety_link.yaml); default:" << std::endl;
+        std::cerr << "               robot.yaml safety_link_config_file if set. With a link the motors get power only after the" << std::endl;
+        std::cerr << "               operator re-arms (L1 + R1 + triangle held); not used with --no-homing" << std::endl;
     };
     if (argc < 2) {
         usage();
@@ -41,6 +44,7 @@ int main(int argc, char* argv[])
 
     const std::string config_file = argv[1];
     std::string model_file;
+    std::string safety_link_file;
     bool observe = false;
     bool blind_imu = false;
     bool no_torque = false;
@@ -70,6 +74,8 @@ int main(int argc, char* argv[])
             model_file = ppo.as<std::string>();
         } else if (arg == "--model" && i + 1 < argc) {
             model_file = argv[++i];
+        } else if (arg == "--safety-link" && i + 1 < argc) {
+            safety_link_file = argv[++i];
         } else {
             std::cerr << "[main] Unknown argument: " << arg << std::endl;
             usage();
@@ -99,7 +105,7 @@ int main(int argc, char* argv[])
         return 0;
     }
 
-    robot::ArtiH1 robot(config_file, model_file);
+    robot::ArtiH1 robot(config_file, model_file, false, safety_link_file);
 
     if (imu_calib >= 0) robot.set_imu_calibration(imu_calib == 1);
     std::cout << "[main] IMU stabilisation: " << (robot.imu_still_time() > 0.0 ? "ON (" + std::to_string(robot.imu_still_time()) + " s gyro bias + attitude convergence)" : std::string("OFF"))
@@ -111,9 +117,19 @@ int main(int argc, char* argv[])
     }
 
     robot.start();
+    robot.safety_start();
 
     try {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        // ESP32 safety board: no motor power until the operator re-arms (no-op without a safety link)
+        if (!robot.wait_for_motor_power([] { return running != 0; })) {
+            robot.shutdown_servo();
+            robot.stop();
+            robot.safety_stop();
+            return 0;
+        }
+
+        // the main thread feeds the safety heartbeat: sleep through robot.safety_sleep, not std::this_thread
+        robot.safety_sleep(std::chrono::milliseconds(100));
 
         robot.initialize();
 
@@ -139,10 +155,11 @@ int main(int argc, char* argv[])
                 std::this_thread::sleep_until(next_wakeup);
             }
             robot.stop();
+            robot.safety_stop();
             return 0;
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(10000));
+        robot.safety_sleep(std::chrono::milliseconds(10000));
 
         // policy.control_dt: 1/60 s (velocity / amp policies), 0.02 s (olaf: 50 Hz, paper Sec. VII-C)
         const auto kControlPeriod = std::chrono::microseconds(std::llround(robot.control_dt() * 1e6));
@@ -164,10 +181,12 @@ int main(int argc, char* argv[])
         std::cerr << e.what() << std::endl;
         robot.shutdown_servo();
         robot.stop();
+        robot.safety_stop();   // power request off: the ESP32 opens the motor contactor
         return 1;
     }
 
     robot.shutdown_servo();
     robot.stop();
+    robot.safety_stop();
     return 0;
 }

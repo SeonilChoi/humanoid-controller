@@ -15,5 +15,12 @@ add_subdirectory(hardware)
 add_subdirectory(robot)
 add_subdirectory(examples)
 
+# Host-only unit tests (no hardware, no ROS): run ctest in the build directory
+option(HUMANOID_CONTROLLER_TESTS "Build the host-only unit tests" ON)
+if(HUMANOID_CONTROLLER_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
 add_executable(ARTI-H1 main.cpp)
 target_link_libraries(ARTI-H1 PRIVATE robot)

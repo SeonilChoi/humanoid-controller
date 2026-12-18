@@ -88,7 +88,8 @@ void append_rotation(const Eigen::Matrix3d& value, std::vector<double>& vector) 
 
 } // namespace
 
-robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_file, bool sensors_only)
+robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_file, bool sensors_only,
+                      const std::string& safety_link_file)
     : robot::Robot(config_file, sensors_only) {
     const bool model_override = !model_file.empty() && model_file != model_file_;
     if (!model_file.empty()) model_file_ = model_file;
@@ -241,6 +242,24 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
     if (policy["stand_command_threshold"]) stand_command_threshold_ = policy["stand_command_threshold"].as<double>();
     if (policy["stick_deadzone"]) stick_deadzone_ = policy["stick_deadzone"].as<double>();
 
+    // ESP32 safety link: --safety-link, else robot.yaml safety_link_config_file (optional). Not used by --no-homing:
+    // nothing that can power the motors is opened there.
+    safety_config_file_ = safety_link_file;
+    if (safety_config_file_.empty()) {
+        const YAML::Node safety_file = YAML::LoadFile(config_file)["safety_link_config_file"];
+        if (safety_file) safety_config_file_ = safety_file.as<std::string>();
+    }
+    if (!sensors_only && !safety_config_file_.empty()) {
+        const auto cfg = safety::load_safety_link_config(safety_config_file_);
+        safety_link_ = std::make_unique<safety::SafetyLink>(cfg);
+        safety_rearm_combo_.set_hold_ms(cfg.rearm_hold_ms);
+        safety_tof_cal_combo_.set_hold_ms(cfg.tof_cal_hold_ms);
+        std::cout << "[ArtiH1] ESP32 safety link: " << cfg.device << " (" << safety_config_file_ << ")" << std::endl;
+    } else if (!sensors_only) {
+        std::cout << "[ArtiH1] no ESP32 safety link configured (--safety-link or robot.yaml safety_link_config_file)."
+                  << std::endl;
+    }
+
     const YAML::Node log_file = YAML::LoadFile(config_file)["log_file"];
     if (sensors_only && log_file && !log_file.as<std::string>().empty()) {
         // IMU test: <log_file>_imu_YYYYmmdd_HHMMSS.csv, one column group per IMU in robot.yaml 'sensors'
@@ -288,13 +307,19 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
             std::fprintf(log_file_, ",imu_qw,imu_qx,imu_qy,imu_qz,imu_gx,imu_gy,imu_gz,imu_ax,imu_ay,imu_az,imu_temp,att_qw,att_qx,att_qy,att_qz");
             // motor error code (Unitree: 1 overheat, 2 overcurrent, 3 overvoltage, 4 encoder fault)
             for (const char* name : kPolicyJointNames) std::fprintf(log_file_, ",err_%s", name);
-            // fault bits: 1 IMU stopped, 2 motor link, 4 joystick lost, 8 holding (policy stopped, pose held)
+            // fault bits: 1 IMU stopped, 2 motor link, 4 joystick lost, 8 holding (policy stopped, pose held),
+            // 16 safety emergency stop, 32 ToF protective stop cause present
             std::fprintf(log_file_, ",fault");
             // olaf: mode (1 walk, 0 stand), estimated pelvis position / velocity (estimator world frame), path frame,
             // estimated foot contacts, control input g (walk: vx vy wz, stand: dz roll pitch yaw)
             if (olaf_obs_) {
                 std::fprintf(log_file_, ",olaf_walk,est_x,est_y,est_z,est_vx,est_vy,est_vz,path_x,path_y,path_psi,"
                                         "contact_l,contact_r,g0,g1,g2,g3");
+            }
+            // ESP32 safety link (only with a link): link healthy, last ESP_STATUS fields, its age
+            if (safety_link_) {
+                std::fprintf(log_file_, ",safety_link_ok,safety_state,safety_trip,safety_faults,safety_stop_flags,"
+                                        "safety_coil,safety_motor_mv,safety_tof_min_mm,safety_tof_age_ms,safety_status_age_ms");
             }
             std::fprintf(log_file_, "\n");
             std::cout << "[ArtiH1] Logging every control step to " << path << std::endl;
@@ -316,6 +341,7 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
 
 robot::ArtiH1::~ArtiH1() {
     olaf_servo_stop();
+    safety_stop();
     if (log_file_ != nullptr) {
         std::fclose(log_file_);
         log_file_ = nullptr;
@@ -521,6 +547,13 @@ void robot::ArtiH1::write_log_row() {
                      olaf_vel_.z(), olaf_path_[0], olaf_path_[1], olaf_path_[2], olaf_contact_[0] ? 1 : 0,
                      olaf_contact_[1] ? 1 : 0, olaf_g_[0], olaf_g_[1], olaf_g_[2], olaf_g_[3]);
     }
+    if (safety_link_) {
+        const auto& s = safety_view_.status;
+        const long long age = safety_view_.have_status ? static_cast<long long>(safety_view_.status_age_ms) : -1;
+        std::fprintf(log_file_, ",%d,%u,%u,%u,%u,%u,%u,%u,%u,%lld", safety_healthy_ ? 1 : 0, unsigned(s.state),
+                     unsigned(s.trip_reason), unsigned(s.faults), unsigned(s.stop_flags), unsigned(s.coil),
+                     unsigned(s.motor_mv), unsigned(s.tof_min_mm), unsigned(s.tof_age_ms), age);
+    }
     std::fprintf(log_file_, "\n");
 }
 
@@ -529,7 +562,7 @@ void robot::ArtiH1::initialize() {
         motor_command_[i] = motor_interface::motor_command_t{};
     }
     motor_manager_->write(motor_command_);
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    safety_sleep(std::chrono::milliseconds(100));   // keeps the safety heartbeat alive
 
     for (const auto& motor : motors_) {
         home(motor.index);
@@ -561,6 +594,7 @@ void robot::ArtiH1::initialize() {
         if (alpha >= 1.0) break;
         next_wakeup += HOMING_PERIOD;
         std::this_thread::sleep_until(next_wakeup);
+        safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
     }
 
     // 10-28 15:19 observe log (joints still to 0.01 deg): the MTi-3 roll / pitch started 3-4 deg away from the
@@ -592,6 +626,7 @@ void robot::ArtiH1::initialize() {
         while (true) {
             next += kPeriod;
             std::this_thread::sleep_until(next);
+            safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
             const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
             sensor_interface::imu_data_t d{};
             imu.read(d);
@@ -667,6 +702,7 @@ void robot::ArtiH1::home(uint8_t index) {
     while (stall_count < HOMING_STALL_COUNT) {
         next_wakeup += HOMING_PERIOD;
         std::this_thread::sleep_until(next_wakeup);
+        safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
         // homing must not run on stale states (a frozen reading looks like a stall and sets a wrong zero)
         if (!motor_manager_->is_running() || motor_manager_->comm_fault()) {
             throw std::runtime_error("[ArtiH1::home] Motor communication stopped on motor index " + std::to_string(index) + ".");
@@ -718,7 +754,7 @@ void robot::ArtiH1::home(uint8_t index) {
     motor_manager_->write(motor_command_);
 
     motor_manager_->set_homing_offset(index);
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    safety_sleep(std::chrono::milliseconds(100));
 
     std::cout << "[ArtiH1::home] Motor index " << static_cast<int>(index) << " homed." << std::endl;
 
@@ -737,6 +773,7 @@ void robot::ArtiH1::home(uint8_t index) {
     while (target != 0.0) {
         next_wakeup += HOMING_PERIOD;
         std::this_thread::sleep_until(next_wakeup);
+        safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
         // homing must not run on stale states (a frozen reading looks like a stall and sets a wrong zero)
         if (!motor_manager_->is_running() || motor_manager_->comm_fault()) {
             throw std::runtime_error("[ArtiH1::home] Motor communication stopped on motor index " + std::to_string(index) + ".");
@@ -752,6 +789,7 @@ void robot::ArtiH1::home(uint8_t index) {
 
     while (true) {
         std::this_thread::sleep_for(HOMING_PERIOD);
+        safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
         // homing must not run on stale states (a frozen reading looks like a stall and sets a wrong zero)
         if (!motor_manager_->is_running() || motor_manager_->comm_fault()) {
             throw std::runtime_error("[ArtiH1::home] Motor communication stopped on motor index " + std::to_string(index) + ".");
@@ -816,6 +854,9 @@ Eigen::Quaterniond robot::ArtiH1::update_attitude(const sensor_interface::imu_da
 }
 
 void robot::ArtiH1::observation() {
+    // once per main-loop tick (control loop and --observe): safety heartbeat, ESP_STATUS reactions, pad combos
+    safety_service();
+
     observation_.clear();
     observation_.reserve(observation_size_);
 
@@ -916,7 +957,20 @@ void robot::ArtiH1::observation() {
         joy_handler_->read(joy_data);
         // policy switch on the pad (paper: the Animation Engine switches policies): cross = walk, circle = stand.
         // The WALK policy steps in place at zero stick. A switch resets the action history / servo like the env reset.
-        if (joy_data.cross && !olaf_prev_cross_ && !olaf_walking_) {
+        // Safety link: an emergency stop ignores both mode buttons; a ToF protective stop ends walking (STAND at the
+        // next touchdown, below) and refuses WALK while its cause is present. Nothing happens while standing.
+        if (safety_protective_stop_ && olaf_walking_ && !olaf_stand_request_) {
+            olaf_stand_request_ = true;
+            olaf_stand_request_time_ = 0.0;
+            std::cout << "[ArtiH1] olaf: protective stop (ESP32 ToF), STAND at the next touchdown" << std::endl;
+        }
+        const bool cross_edge = joy_data.cross && !olaf_prev_cross_;
+        if (cross_edge && !olaf_walking_ && !safety_estop_ && safety_block_walk_) {
+            std::cout << "[ArtiH1] olaf: WALK refused, ESP32 protective stop cause present (ToF)" << std::endl;
+        }
+        if (safety_estop_) {
+            // mode buttons ignored; the policy does not run (control())
+        } else if (cross_edge && !olaf_walking_ && !safety_block_walk_) {
             olaf_walking_ = true;
             olaf_phase_ = olaf_walk_start_phase_;   // training: walking episodes from the stance start at this phase
             olaf_reset_path();
@@ -1133,7 +1187,7 @@ int robot::ArtiH1::fault_status() const {
 }
 
 void robot::ArtiH1::report_faults(int status) {
-    const int previous = fault_ & ~FAULT_HOLDING;
+    const int previous = fault_ & ~(FAULT_HOLDING | FAULT_SAFETY_ESTOP | FAULT_SAFETY_PROTECTIVE);   // own messages
     if (status == previous) return;
     const double t = log_start_ == std::chrono::steady_clock::time_point{} ? 0.0
                      : std::chrono::duration<double>(std::chrono::steady_clock::now() - log_start_).count();
@@ -1164,6 +1218,15 @@ void robot::ArtiH1::hold_control() {
 }
 
 void robot::ArtiH1::control() {
+    // ESP32 safety link emergency stop (latched): motor power is assumed off, so no policy and no hold may command the
+    // motors as if powered. Zero command (kp 0, kd 0) on every joint; keep running and logging until Ctrl+C.
+    if (safety_estop_) {
+        for (std::size_t i = 0; i < NUM_JOINTS; ++i) motor_command_[i] = motor_interface::motor_command_t{};
+        motor_manager_->write(motor_command_);
+        fault_ = fault_status() | (holding_ ? FAULT_HOLDING : 0) | safety_fault_bits();
+        if (log_file_ != nullptr) write_log_row();
+        return;
+    }
     // real cos(tilt) of the pelvis (= observation_[5] unless --blind-imu); a fallen robot is only damped
     if (!observation_.empty() && true_tilt_cos_ < std::cos(max_tilt_)) {
         safe_stop("Pelvis tilt " + std::to_string(std::acos(std::clamp(true_tilt_cos_, -1.0, 1.0)) * 180.0 / PI) +
@@ -1187,7 +1250,7 @@ void robot::ArtiH1::control() {
         std::cerr << "[ArtiH1] policy stopped, holding the pose (settle to the default stance over "
                   << fault_settle_time_ << " s). Ctrl+C to exit." << std::endl;
     }
-    fault_ = status | (holding_ ? FAULT_HOLDING : 0);
+    fault_ = status | (holding_ ? FAULT_HOLDING : 0) | safety_fault_bits();
     if (holding_) {
         hold_control();
         return;
@@ -1458,4 +1521,216 @@ void robot::ArtiH1::olaf_servo_loop() {
         std::lock_guard<std::mutex> lock(olaf_servo_mutex_);   // the hold hand-off clears the flag under this lock
         if (olaf_servo_active_) motor_manager_->write(cmd);
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// ESP32 safety link (hardware/safety): heartbeat, host state, operator combos and the ESP_STATUS reactions
+
+void robot::ArtiH1::safety_start() {
+    if (safety_link_) safety_link_->start();
+}
+
+void robot::ArtiH1::safety_stop() {
+    if (safety_link_) safety_link_->stop();
+}
+
+void robot::ArtiH1::safety_sleep(std::chrono::milliseconds duration) {
+    if (!safety_link_) {
+        std::this_thread::sleep_for(duration);
+        return;
+    }
+    constexpr auto kTick = std::chrono::milliseconds(20);
+    const auto end = std::chrono::steady_clock::now() + duration;
+    while (true) {
+        safety_service_or_throw();
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= end) break;
+        std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(kTick, end - now));
+    }
+}
+
+bool robot::ArtiH1::wait_for_motor_power(const std::function<bool()>& keep_running) {
+    if (!safety_link_) return true;
+    const auto& cfg = safety_link_->config();
+    std::cout << "[ArtiH1] waiting for motor power from the ESP32 safety board. Release the e-stops, then hold"
+              << " L1 + R1 + triangle (F710: LB + RB + Y) for " << cfg.rearm_hold_ms << " ms to re-arm. Ctrl+C to quit."
+              << std::endl;
+    constexpr auto kPeriod = std::chrono::milliseconds(20);
+    constexpr auto kPrintPeriod = std::chrono::seconds(3);
+    const auto motor_timeout = std::chrono::duration<double>(cfg.motor_power_timeout);
+    auto next = std::chrono::steady_clock::now();
+    auto last_print = next - kPrintPeriod;
+    auto armed_since = next;
+    bool armed = false;
+    while (keep_running()) {
+        safety_service();
+        const auto& v = safety_view_;
+        if (v.hello_seen && !v.compatible) {
+            throw std::runtime_error("[ArtiH1] safety link incompatible: ESP32 protocol major " +
+                                     std::to_string(v.hello.proto_major) + ", controller " + std::to_string(PROTO_MAJOR) +
+                                     ". Motor power is never requested; update the firmware or the controller.");
+        }
+        const bool on = safety_healthy_ && v.status.state == safety::ST_ARMED && v.status.coil != 0 &&
+                        (v.status.stop_flags & safety::STOP_POWER_OFF) == 0;
+        const auto now = std::chrono::steady_clock::now();
+        if (on) {
+            if (!armed) {
+                armed = true;
+                armed_since = now;
+                std::cout << "[ArtiH1] motor power on (" << v.status.motor_mv / 1000.0 << " V), waiting for the motors"
+                          << std::endl;
+            }
+            if (!motor_manager_->comm_fault()) {
+                safety_powered_ = true;   // from here a power or link loss is an emergency stop
+                std::cout << "[ArtiH1] motors answer: starting." << std::endl;
+                return true;
+            }
+            if (now - armed_since > motor_timeout) {
+                throw std::runtime_error("[ArtiH1] motor power is on but the motors did not answer within " +
+                                         std::to_string(cfg.motor_power_timeout) + " s.");
+            }
+        } else if (armed) {
+            armed = false;
+            std::cout << "[ArtiH1] motor power lost before the start-up; re-arm again." << std::endl;
+        }
+        if (now - last_print >= kPrintPeriod) {
+            last_print = now;
+            safety_print_status("[ArtiH1] waiting for motor power:");
+        }
+        next += kPeriod;
+        std::this_thread::sleep_until(next);
+    }
+    return false;
+}
+
+void robot::ArtiH1::safety_service_or_throw() {
+    safety_service();
+    if (safety_estop_) {
+        throw std::runtime_error("[ArtiH1] emergency stop during the start-up (motor power or safety link lost). "
+                                 "Restart the controller after the operator re-arms.");
+    }
+}
+
+void robot::ArtiH1::safety_service() {
+    if (!safety_link_) return;
+    safety_link_->feed();   // main thread alive: the HOST_CMD counter may advance
+    const int64_t now = safety::SafetyLink::now_ms();
+    safety_view_ = safety_link_->view();
+    safety_healthy_ = safety_link_->healthy(safety_view_);
+
+    // HOST_CMD. This controller has no arbiter yet: the physical pad is the only command source, so the mode is
+    // always joystick. TODO(arbiter): report MODE_AUTONOMOUS once the gateway / behaviour arbiter drives the robot.
+    const bool autonomous = false;
+    // software e-stop = the fault hold (IMU / motor link / joystick): the robot is being stood up and held; the ESP32
+    // opens the contactor if it does not report "stood" within its t_soft_ms
+    const bool soft_estop = holding_ && !safety_estop_;
+    safety_link_->set_host_state(autonomous ? MODE_AUTONOMOUS : MODE_JOYSTICK, !safety_estop_, soft_estop,
+                                 soft_estop && safety_stood());
+
+    // operator combos on the physical pad (a lost pad reads as released)
+    joy_interface::joy_data_t joy{};
+    const bool joy_ok = joy_handler_ && joy_handler_->connected();
+    if (joy_ok) joy_handler_->read(joy);
+    const bool mode_buttons = joy.cross || joy.circle;
+    const bool rearm_combo = joy_ok && joy.l1 && joy.r1 && joy.triangle && !joy.square && !mode_buttons;
+    const bool cal_combo = joy_ok && joy.l1 && joy.r1 && joy.square && !joy.triangle && !mode_buttons;
+    if (safety_rearm_combo_.update(rearm_combo, now)) {
+        const char* why = nullptr;
+        if (safety_link_->request_rearm(safety_estop_, &why)) {
+            std::cout << "[ArtiH1] safety: re-arm requested" << std::endl;
+        } else {
+            std::cout << "[ArtiH1] safety: re-arm refused: " << (why ? why : "?") << std::endl;
+        }
+    }
+    if (safety_tof_cal_combo_.update(cal_combo, now)) {
+        if (!safety_powered_ || safety_estop_ || holding_ || olaf_walking_) {
+            std::cout << "[ArtiH1] safety: ToF calibration refused: stand still on a clear floor after the start-up"
+                      << std::endl;
+        } else {
+            safety_link_->request_tof_cal();
+            std::cout << "[ArtiH1] safety: ToF floor calibration requested (keep the floor in front clear)" << std::endl;
+        }
+    }
+
+    const safety::Reaction r = safety::react(safety_view_, safety_healthy_, olaf_walking_, autonomous);
+    if (r.estop && safety_powered_ && !safety_estop_) safety_enter_estop(r.estop_reason);
+    if (r.block_walk != safety_block_walk_) {
+        std::cout << "[ArtiH1] safety: protective stop cause (ToF) " << (r.block_walk ? "present" : "cleared") << std::endl;
+    }
+    if (r.batt_low && !safety_batt_low_) {
+        std::cerr << "[ArtiH1] safety WARNING: battery low (" << safety_view_.status.motor_mv / 1000.0 << " V)" << std::endl;
+    }
+    if (r.tof_uncal && !safety_tof_uncal_) {
+        std::cout << "[ArtiH1] safety: ToF has no floor baseline; stand on a clear floor and hold L1 + R1 + square" << std::endl;
+    }
+    safety_protective_stop_ = r.protective_stop;
+    safety_block_walk_ = r.block_walk;
+    safety_batt_low_ = r.batt_low;
+    safety_tof_uncal_ = r.tof_uncal;
+
+    // print every ESP_STATUS change (no ROS 2 status topic in this controller yet; the CSV log has every row)
+    const auto& s = safety_view_.status;
+    const auto& p = safety_last_printed_;
+    if (safety_view_.have_status && (!safety_status_printed_ || s.state != p.state || s.trip_reason != p.trip_reason ||
+                                     s.faults != p.faults || s.stop_flags != p.stop_flags || s.coil != p.coil)) {
+        safety_print_status("[ArtiH1] safety:");
+        safety_last_printed_ = s;
+        safety_status_printed_ = true;
+    }
+}
+
+void robot::ArtiH1::safety_enter_estop(const char* reason) {
+    safety_estop_ = true;
+    if (olaf_servo_run_) {
+        std::lock_guard<std::mutex> lock(olaf_servo_mutex_);   // no servo write can land after this
+        olaf_servo_active_ = false;
+    }
+    olaf_stand_request_ = false;
+    for (std::size_t i = 0; i < NUM_JOINTS; ++i) motor_command_[i] = motor_interface::motor_command_t{};
+    if (motor_manager_) motor_manager_->write(motor_command_);
+    const double t = log_start_ == std::chrono::steady_clock::time_point{} ? 0.0
+                     : std::chrono::duration<double>(std::chrono::steady_clock::now() - log_start_).count();
+    std::cerr << "[ArtiH1] t=" << t << " s EMERGENCY STOP: " << (reason ? reason : "safety link") << ". Motor power is"
+              << " assumed off: policy stopped, zero motor commands, mode buttons ignored, no power request for the rest"
+              << " of this run. Restart the controller after the operator re-arms." << std::endl;
+    safety_print_status("[ArtiH1] safety:");
+    if (log_file_ != nullptr) std::fflush(log_file_);
+}
+
+bool robot::ArtiH1::safety_stood() const {
+    // stand reached during the fault hold: settle time over, motor link up and every joint at the hold target
+    if (!holding_ || !motor_manager_ || motor_manager_->comm_fault()) return false;
+    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - hold_start_).count();
+    if (t < fault_settle_time_) return false;
+    const double tolerance = safety_link_ ? safety_link_->config().stood_joint_tolerance : 0.1;
+    for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
+        const auto motor_index = joint_id_to_motor_index_.at(kinematics_->joint_id(kPolicyJointNames[i]));
+        if (std::abs(last_motor_status_[motor_index].position - q_target_[i]) > tolerance) return false;
+    }
+    return true;
+}
+
+int robot::ArtiH1::safety_fault_bits() const {
+    return (safety_estop_ ? FAULT_SAFETY_ESTOP : 0) | (safety_block_walk_ ? FAULT_SAFETY_PROTECTIVE : 0);
+}
+
+void robot::ArtiH1::safety_print_status(const char* prefix) const {
+    const auto& v = safety_view_;
+    if (!v.have_status) {
+        std::printf("%s no ESP_STATUS yet (%s %s)\n", prefix, safety_link_ ? safety_link_->config().device.c_str() : "-",
+                    v.port_open ? "open" : "not open");
+        return;
+    }
+    const auto& s = v.status;
+    char tof[48];
+    if (s.tof_min_mm == safety::TOF_NONE_MM) {
+        std::snprintf(tof, sizeof(tof), "none (age %u ms)", unsigned(s.tof_age_ms));
+    } else {
+        std::snprintf(tof, sizeof(tof), "%u mm (age %u ms)", unsigned(s.tof_min_mm), unsigned(s.tof_age_ms));
+    }
+    std::printf("%s link %s, state %s, trip %s, faults %s, stop %s, coil %u, motor %.2f V, ToF %s\n", prefix,
+                safety_healthy_ ? "ok" : "LOST", safety::state_name(s.state), safety::trip_reason_name(s.trip_reason),
+                safety::faults_string(s.faults).c_str(), safety::stop_flags_string(s.stop_flags).c_str(),
+                unsigned(s.coil), s.motor_mv / 1000.0, tof);
+    std::fflush(stdout);
 }

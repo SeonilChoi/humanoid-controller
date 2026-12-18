@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -19,6 +20,7 @@
 #include "robot/controllers/amp_controller.hpp"
 #include "robot/robots/olaf_inekf.hpp"
 #include "sensor/core/sensor_interface.hpp"
+#include "safety/safety_link.hpp"
 
 namespace robot {
 
@@ -26,7 +28,10 @@ class ArtiH1 : public Robot {
 public:
     // model_file: ONNX policy to run instead of robot.yaml model_file (main.cpp --ppo / --model); empty = robot.yaml.
     // sensors_only (main.cpp --no-homing): no motors / joystick, only the IMU test below can run.
-    explicit ArtiH1(const std::string& config_file, const std::string& model_file = "", bool sensors_only = false);
+    // safety_link_file: ESP32 safety link config (main.cpp --safety-link); empty = robot.yaml safety_link_config_file
+    // if present, else no safety link.
+    explicit ArtiH1(const std::string& config_file, const std::string& model_file = "", bool sensors_only = false,
+                    const std::string& safety_link_file = "");
 
     virtual ~ArtiH1();
 
@@ -73,6 +78,23 @@ public:
     void imu_test_step();
 
     void print_imu_test() const;
+
+    // ESP32 safety link (hardware/safety, config/robot/ARTI-H1/safety_link.yaml). The ESP32 boots with the motor
+    // contactor open, so with a link configured the motors have no power until the operator re-arms:
+    //   safety_start()          opens the link (HOST_HELLO 1 Hz, HOST_CMD 50 Hz); call after start()
+    //   wait_for_motor_power()  feeds the heartbeat, reads the re-arm combo and returns once the ESP32 is ARMED and the
+    //                           motors answer (false on keep_running() == false; throws if the link is incompatible)
+    //   safety_sleep()          a sleep that keeps the heartbeat alive (use it instead of sleep_for in the main thread)
+    //   safety_stop()           clears the power request (the ESP32 opens the contactor) and closes the port
+    // From wait_for_motor_power() on, power off / link lost is a latched emergency stop for the rest of the run.
+    // Without a link every call is a no-op and wait_for_motor_power() returns true at once.
+    void safety_start();
+
+    bool wait_for_motor_power(const std::function<bool()>& keep_running);
+
+    void safety_sleep(std::chrono::milliseconds duration);
+
+    void safety_stop();
 
 private:
     void home(uint8_t index);
@@ -227,7 +249,9 @@ private:
     // (robot.yaml policy.fault_settle_time, s; 0 = freeze exactly where it was), and the program keeps running and
     // logging (CSV column 'fault') until Ctrl+C. The hold is latched: a fault that clears is reported but the policy
     // does not restart. A fall (tilt > max_tilt) still damps the joints and exits.
-    enum FaultBits : int { FAULT_IMU = 1, FAULT_MOTOR_COMM = 2, FAULT_JOY = 4, FAULT_HOLDING = 8 };
+    // 16 / 32: ESP32 safety link emergency stop (latched) / ToF protective stop cause present (log only, not a hold)
+    enum FaultBits : int { FAULT_IMU = 1, FAULT_MOTOR_COMM = 2, FAULT_JOY = 4, FAULT_HOLDING = 8,
+                           FAULT_SAFETY_ESTOP = 16, FAULT_SAFETY_PROTECTIVE = 32 };
     int fault_status() const;
     void report_faults(int status);
     void hold_control();
@@ -243,6 +267,40 @@ private:
 
     // Damping only (kp 0) on every joint, then throw: used when the robot falls.
     [[noreturn]] void safe_stop(const std::string& reason);
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // ESP32 safety link (see safety_start()). safety_service() runs once per main-thread tick (observation(), the
+    // start-up loops): it feeds the heartbeat, sends the host state (power request, software e-stop = the fault hold,
+    // stood), reads the operator combos and applies the ESP_STATUS reactions:
+    //   power off / coil 0 / link lost (> status_timeout_ms) after motor power was confirmed -> latched emergency stop:
+    //     the policy and the servo stop, every joint gets a zero command (kp 0, kd 0), the mode buttons are ignored and
+    //     the power request stays off for the rest of the run (restart the controller after the operator re-arms)
+    //   STOP_TOF_NEAR while walking (or STOP_TOF_FAULT in autonomous mode) -> protective stop: STAND at the next
+    //     touchdown; WALK is refused while the cause is present. Ignored while standing.
+    //   STOP_BATT_LOW -> warning only
+    // Pad combos (F710: LB / RB = l1 / r1, Y = triangle, X = square), held rearm_hold_ms / tof_cal_hold_ms:
+    //   L1 + R1 + triangle: re-arm request (rearm_seq + 1) if the link is healthy and the ESP32 reports no latched fault
+    //   L1 + R1 + square  : ToF floor calibration (CMD_TOF_CAL), standing only
+    std::string safety_config_file_;
+    std::unique_ptr<safety::SafetyLink> safety_link_;
+    safety::LinkView safety_view_{};    // last view, taken in safety_service()
+    bool safety_healthy_{false};
+    safety::ComboHold safety_rearm_combo_;
+    safety::ComboHold safety_tof_cal_combo_;
+    bool safety_powered_{false};        // motor power confirmed (wait_for_motor_power): power loss = emergency stop
+    bool safety_estop_{false};          // latched emergency stop
+    bool safety_protective_stop_{false};
+    bool safety_block_walk_{false};
+    bool safety_batt_low_{false};
+    bool safety_tof_uncal_{false};
+    bool safety_status_printed_{false};
+    esp_status_t safety_last_printed_{};
+    void safety_service();
+    void safety_service_or_throw();     // start-up loops: an emergency stop aborts the start-up
+    void safety_enter_estop(const char* reason);
+    bool safety_stood() const;
+    void safety_print_status(const char* prefix) const;
+    int safety_fault_bits() const;
 
     // ---------------------------------------------------------------------------------------------------------------
     // robot.yaml policy.observation: "olaf" = arti_h1_olaf (arXiv 2512.16705) walking + standing policies, one ONNX
