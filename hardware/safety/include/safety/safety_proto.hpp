@@ -1,49 +1,39 @@
 #ifndef SAFETY_SAFETY_PROTO_HPP_
 #define SAFETY_SAFETY_PROTO_HPP_
 
-// Values the ESP32 safety board reports in ESP_STATUS, mirrored from humanoid-ws
-// arti-h1:firmware/safety-esp32/lib/safety_core/safety_core.h. The firmware and this file must change together;
-// bump PROTO_MAJOR in safety_frame/frame.h on any incompatible change.
+// Names and printers for the values the ESP32 safety board reports in ESP_STATUS. The values themselves are in
+// humanoid-interfaces safety_frame/safety_codes.h, the one copy shared with the firmware.
 
 #include <cstdint>
 #include <string>
 
 #include "safety_frame/frame.h"
+#include "safety_frame/safety_codes.h"
 
 namespace safety {
 
-// safety_state_t
-enum SafetyState : uint8_t {
-    ST_TRIPPED = 0,   // coil off, waiting for a re-arm edge
-    ST_ARMING = 1,    // coil on, waiting for motor voltage
-    ST_ARMED = 2,     // coil on, motor voltage confirmed
-    ST_FAULT = 3      // coil off until the ESP32 is reset
-};
-
-// trip_reason_t: why the coil is off
-enum TripReason : uint8_t {
-    TRIP_NONE = 0,
-    TRIP_RESET = 1,        // ESP32 booted
-    TRIP_HB_TIMEOUT = 2,   // host heartbeat lost or counter stuck
-    TRIP_HOST_OFF = 3,     // host cleared the power request
-    TRIP_CHAIN_OPEN = 4,   // motor voltage dropped: an e-stop or the wireless relay opened
-    TRIP_ARM_FAIL = 5,     // coil on but motor voltage never came up
-    TRIP_SOFT_ESTOP = 6,   // software e-stop: robot did not stand in time
-    TRIP_FAULT = 7         // a latched fault
-};
-
-// FAULT_* bits, latched until the ESP32 is reset
-constexpr uint16_t FAULT_WELD = 0x0001;   // motor voltage stayed up with the coil off
-constexpr uint16_t FAULT_ADC = 0x0002;    // voltage readback failed
-
-// STOP_* bits: requests to the host
-constexpr uint8_t STOP_TOF_NEAR = 0x01;    // obstacle closer than tof_stop_mm: protective stop
-constexpr uint8_t STOP_TOF_FAULT = 0x02;   // no recent ToF frame
-constexpr uint8_t STOP_TOF_UNCAL = 0x04;   // no floor baseline: every return counts as an obstacle
-constexpr uint8_t STOP_BATT_LOW = 0x08;    // motor voltage under v_low_mv while armed
-constexpr uint8_t STOP_POWER_OFF = 0x10;   // coil is off: treat as emergency stop
-
-constexpr uint16_t TOF_NONE_MM = 0xFFFF;   // tof_min_mm: nothing valid in range
+using SafetyState = ::safety_state_t;
+using TripReason = ::trip_reason_t;
+using ::ST_TRIPPED;
+using ::ST_ARMING;
+using ::ST_ARMED;
+using ::ST_FAULT;
+using ::TRIP_NONE;
+using ::TRIP_RESET;
+using ::TRIP_HB_TIMEOUT;
+using ::TRIP_HOST_OFF;
+using ::TRIP_CHAIN_OPEN;
+using ::TRIP_ARM_FAIL;
+using ::TRIP_SOFT_ESTOP;
+using ::TRIP_FAULT;
+using ::FAULT_WELD;
+using ::FAULT_ADC;
+using ::STOP_TOF_NEAR;
+using ::STOP_TOF_FAULT;
+using ::STOP_TOF_UNCAL;
+using ::STOP_BATT_LOW;
+using ::STOP_POWER_OFF;
+using ::TOF_NONE_MM;
 
 inline const char* state_name(uint8_t s) {
     switch (s) {
