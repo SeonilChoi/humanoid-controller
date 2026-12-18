@@ -116,7 +116,7 @@
 근거: 11-21 로그를 올린 커밋 4개(ffaa13d → 613c02b → 18f9b51 → e7ab4fe, 09:52–10:03, 로봇 PC에서 커밋)가
 모두 fc353ed 바로 위에 이어져 있다. 로봇 PC에 커밋하지 않은 수정이 있었는지는 git으로 알 수 없다.
 
-로그 원본: `git show e7ab4fe:arti_h1_olaf_run_20261121_<HHMMSS>.csv` (커밋 6af2da5에서 트리에서 삭제됨).
+로그 원본: 개발 PC의 `humanoid-controller-arti-h1-logs-all-history.zip` 안 `arti_h1_olaf_run_20261121_<HHMMSS>.csv` (12-18에 git 기록에서 삭제됨. 위 커밋 ID는 그 전 기록 기준).
 `humanoid_sim/data/real_logs/`에도 사본이 있다.
 
 ---
