@@ -2,12 +2,12 @@
 # generated at the top level). Layout:
 #   msg/, srv/                    package-local interfaces between the hardware nodes and a controller node
 #   ros2/include, ros2/src        hardware nodes (components) and the ROS-backed robot_io (robot/core/robot_io.hpp)
-#   launch/                       launch files
-# A generation branch adds its own nodes by appending to
-#   HUMANOID_CONTROLLER_EXTRA_INTERFACES       more msg/srv files of this package
-#   HUMANOID_CONTROLLER_EXTRA_INTERFACE_DEPS   packages those interfaces use
-#   HUMANOID_CONTROLLER_EXTRA_ROS2             cmake files included after the shared nodes (its own nodes, installs)
-# before this file is included.
+#   launch/                       launch files of the shared nodes
+#   ros2/<robot>/                 a robot's own nodes, launch files and cmake (on the generation branches only):
+#     interfaces.cmake            included before the interfaces are generated; appends to
+#                                   HUMANOID_CONTROLLER_EXTRA_INTERFACES      more msg/srv files of this package
+#                                   HUMANOID_CONTROLLER_EXTRA_INTERFACE_DEPS  packages those interfaces use
+#     nodes.cmake                 included after the shared nodes (its own nodes, launch files, installs)
 
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -15,6 +15,14 @@ find_package(sensor_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
+
+file(GLOB HUMANOID_CONTROLLER_ROBOT_INTERFACES ${CMAKE_CURRENT_SOURCE_DIR}/ros2/*/interfaces.cmake)
+file(GLOB HUMANOID_CONTROLLER_ROBOT_NODES ${CMAKE_CURRENT_SOURCE_DIR}/ros2/*/nodes.cmake)
+set(HUMANOID_CONTROLLER_EXTRA_INTERFACES)
+set(HUMANOID_CONTROLLER_EXTRA_INTERFACE_DEPS)
+foreach(robot_interfaces ${HUMANOID_CONTROLLER_ROBOT_INTERFACES})
+    include(${robot_interfaces})
+endforeach()
 
 rosidl_generate_interfaces(${PROJECT_NAME}
     msg/MotorCommands.msg
@@ -72,8 +80,8 @@ install(TARGETS joy_node_component motor_bus_node_component imu_node_component
 )
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
-foreach(extra ${HUMANOID_CONTROLLER_EXTRA_ROS2})
-    include(${extra})
+foreach(robot_nodes ${HUMANOID_CONTROLLER_ROBOT_NODES})
+    include(${robot_nodes})
 endforeach()
 
 ament_export_dependencies(rosidl_default_runtime)

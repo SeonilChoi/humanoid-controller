@@ -9,3 +9,4 @@ iproute2
 ethtool
 minicom
 screen
+libusb-1.0-0-dev

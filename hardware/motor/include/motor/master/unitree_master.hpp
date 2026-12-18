@@ -1,6 +1,7 @@
 #ifndef MOTOR_MASTER_UNITREE_MASTER_HPP_
 #define MOTOR_MASTER_UNITREE_MASTER_HPP_
 
+#include <atomic>
 #include <cerrno>
 #include <string>
 #include <chrono>
@@ -23,6 +24,10 @@ namespace unitree {
 
 constexpr speed_t UNITREE_BAUDRATE = B4000000;
 constexpr auto TIMEOUT = std::chrono::microseconds(10000);
+// Reply wait per motor. 8 motors share the bus in one 8 ms cycle (a 16-byte reply takes ~40 us at 4 Mbaud), so a
+// missed reply must not eat the whole cycle: with 10 ms every miss delayed all 8 motors by more than a cycle
+// (10-24 walk: hip / knee feedback stale on 10-17 % of the control steps, up to 150 ms).
+constexpr auto RX_TIMEOUT = std::chrono::microseconds(2000);
 constexpr int MAX_CONSECUTIVE_FAILURES = 5;
 
 class UnitreeMaster : public motor_interface::MotorMaster {
@@ -100,6 +105,8 @@ public:
             uint8_t tx[TX_PACKET_SIZE]{};
             const std::size_t tx_size = driver.encode(commands[i], tx, sizeof(tx));
 
+            // drop a late reply of the previous motor: read now it would fail this motor's ID check as well
+            ::tcflush(fd_, TCIFLUSH);
             send_packet(tx, tx_size);
 
             // a missed reply keeps the previous status, only repeated misses are fatal
@@ -108,15 +115,29 @@ public:
                 const std::size_t rx_size = receive_packet(rx, sizeof(rx));
 
                 driver.decode(rx, rx_size, status[i]);
+                if (failures_[i] >= MAX_CONSECUTIVE_FAILURES) {
+                    std::cerr << "[UnitreeMaster::update] id " << static_cast<int>(id) << ": link back." << std::endl;
+                }
                 failures_[i] = 0;
             } catch (const std::exception& e) {
-                if (++failures_[i] >= MAX_CONSECUTIVE_FAILURES) throw;
-
-                std::cerr << "[UnitreeMaster::update] id " << static_cast<int>(id) << ": " << e.what() << std::endl;
+                // repeated misses no longer stop the thread: keep sending the last command and keep retrying; the robot
+                // sees comm_lost() and holds its pose (the robot controller)
+                ++failures_[i];
+                if (failures_[i] < MAX_CONSECUTIVE_FAILURES) {
+                    std::cerr << "[UnitreeMaster::update] id " << static_cast<int>(id) << ": " << e.what() << std::endl;
+                } else if (failures_[i] == MAX_CONSECUTIVE_FAILURES) {
+                    std::cerr << "[UnitreeMaster::update] id " << static_cast<int>(id) << ": " << e.what()
+                              << " - link LOST (" << MAX_CONSECUTIVE_FAILURES << " misses in a row), retrying." << std::endl;
+                }
                 ::tcflush(fd_, TCIFLUSH);
             }
         }
+        bool lost = false;
+        for (uint8_t i = 0; i < n_ids_; ++i) lost = lost || failures_[i] >= MAX_CONSECUTIVE_FAILURES;
+        lost_.store(lost);
     }
+
+    bool comm_lost() const override { return lost_.load(); }
 
 private:
     void send_packet(const uint8_t* tx, std::size_t size) {
@@ -199,7 +220,7 @@ private:
     std::size_t receive_packet(uint8_t* rx, std::size_t size) {
         if (size < 2) throw std::runtime_error("[UnitreeMaster::receive_packet] Invalid buffer size.");
 
-        const auto deadline = std::chrono::steady_clock::now() + TIMEOUT;
+        const auto deadline = std::chrono::steady_clock::now() + RX_TIMEOUT;
 
         bool saw_header = false;
         while (!saw_header) {
@@ -226,6 +247,8 @@ private:
     int fd_{-1};
 
     int failures_[motor_interface::MAX_MOTORS]{};
+
+    std::atomic<bool> lost_{false};
 };
 
 }

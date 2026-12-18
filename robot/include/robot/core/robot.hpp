@@ -36,7 +36,7 @@ struct foot_config_t {
 
 class Robot {
 public:
-    // Hardware in this process (plain executables): the managers named in robot.yaml.
+    // Hardware in this process (plain executables): the managers named in the robot yaml.
     // sensors_only: open the sensors only; the motor ports and the joystick are never opened.
     explicit Robot(const std::string& config_file, bool sensors_only = false)
     : config_file_(config_file), sensors_only_(sensors_only) {
@@ -56,7 +56,7 @@ public:
     }
 
     // Hardware behind other components (ROS 2 hardware nodes, ros2/): the caller supplies the IO. The manager config
-    // files named in robot.yaml are not opened here. No motors in 'io' = sensors only.
+    // files named in the robot yaml are not opened here. No motors in 'io' = sensors only.
     Robot(const std::string& config_file, robot_io::RobotIO io)
     : config_file_(config_file), sensors_only_(io.motors == nullptr) {
         load(config_file);

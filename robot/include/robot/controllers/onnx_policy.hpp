@@ -1,5 +1,5 @@
-#ifndef ROBOT_CONTROLLERS_AMP_CONTROLLER_HPP_
-#define ROBOT_CONTROLLERS_AMP_CONTROLLER_HPP_
+#ifndef ROBOT_CONTROLLERS_ONNX_POLICY_HPP_
+#define ROBOT_CONTROLLERS_ONNX_POLICY_HPP_
 
 #include <memory>
 #include <string>
@@ -9,11 +9,11 @@
 
 namespace controller {
 
-class AmpController : public Controller {
+class OnnxPolicy : public Controller {
 public:
-    explicit AmpController(const std::string& model_file);
+    explicit OnnxPolicy(const std::string& model_file);
 
-    virtual ~AmpController();
+    virtual ~OnnxPolicy();
 
     void initialize() override;
 
@@ -40,4 +40,4 @@ private:
 
 }
 
-#endif // ROBOT_CONTROLLERS_AMP_CONTROLLER_HPP_
+#endif // ROBOT_CONTROLLERS_ONNX_POLICY_HPP_

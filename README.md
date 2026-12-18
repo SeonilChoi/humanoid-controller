@@ -18,12 +18,32 @@ It can talk to motors, sensors, and a joystick.
 | Status             | Hardware    |
 | ------------------ | ----------- |
 | :heavy_check_mark: | `Xsens MTi` |
+| :heavy_check_mark: | `iAHRS` |
 
 ### Joysticks
 
 | Status             | Hardware   |
 | ------------------ | ---------- |
 | :heavy_check_mark: | `DualSense` |
+| :heavy_check_mark: | `Logitech F710` (switch on X, MODE LED off) |
+
+## Layout
+
+| Path | What |
+|---|---|
+| `hardware/` | shared hardware libraries: `motor`, `sensor`, `joy` (and the boards a generation branch adds) |
+| `robot/include/robot/core`, `robot/include/robot/controllers` | shared robot core (`Robot`, `robot_io`, kinematics) and the ONNX policy runner (`onnx_policy`) |
+| `robot/robots/<robot>/` | one robot's code, tests and README (generation branches only) |
+| `ros2/` | ROS 2 part: `ros2.cmake`, the hardware nodes, the ROS `robot_io`, the I3 arbiter; `ros2/<robot>/` holds a robot's nodes, cmake and launch files (generation branches only) |
+| `config/hardware/` | example yaml per driver; `config/robot/<robot>/` holds a robot's configs (generation branches only) |
+| `examples/` | small driver demos |
+| `tools/<name>/` | bench tools: program, CMakeLists.txt, README and analysis scripts together |
+| `tests/` | shared host-only tests (`ctest`); `tests/check.hpp` is the check helper every test uses |
+| `third_party/xspublic` | vendored Xsens SDK, built by CMake with its own Makefiles |
+| `launch/`, `msg/`, `srv/` | launch file of the hardware nodes, package-local interfaces |
+
+No shared cmake file names a robot: `hardware/`, `robot/robots/`, `tools/` and `ros2/` pick up the directories a
+generation branch adds, so main merges into a generation branch without touching the same lines.
 
 ## Clone
 ```bash
@@ -86,7 +106,8 @@ cd ~/humanoid_controller/requirements
 
 ## Build
 
-Build the project. CMake also builds the Xsens library.
+Build the libraries, the examples, the bench tools and the host tests. CMake also builds the Xsens library
+(`third_party/xspublic`).
 
 Make sure the environment variables from Setup are still set.
 ```bash
@@ -103,8 +124,12 @@ After a successful build, you will find these programs:
 - `build/examples/example_unitree` — test Unitree motors
 - `build/examples/example_cubemars` — test Cubemars motors
 - `build/examples/example_dynamixel` — test Dynamixel motors
-- `build/examples/example_xsens` — test the IMU
+- `build/examples/example_xsens` — test the Xsens IMU
+- `build/examples/example_imu` — test every IMU in a sensor config (Xsens, iAHRS, several at once)
 - `build/examples/example_dualsense` — test the joystick
+- `build/examples/example_f710` — test the Logitech F710 key mapping
+- `build/tools/<name>/<name>` — bench tools (`tools/<name>/`), e.g. `build/tools/comm_timeout/comm_timeout`
+- `ctest --output-on-failure` — host-only tests
 
 Run the commands from `build/`. Press `Ctrl+C` to stop.
 
@@ -122,6 +147,20 @@ cd ~/humanoid_controller/build
 cd ~/humanoid_controller/build
 ./examples/example_xsens ../config/hardware/sensor/xsens_mti.yaml
 ```
+
+iAHRS IMUs (`type: iahrs`, USB serial, ASCII protocol of
+[iahrs_driver_ros2](https://github.com/SeonilChoi/iahrs_driver_ros2)) and several IMUs at once:
+```bash
+./examples/example_imu ../config/hardware/sensor/iahrs.yaml       # two iAHRS
+./examples/example_imu ../config/hardware/sensor/multi_imu.yaml   # Xsens + two iAHRS
+```
+Every entry in `sensors:` gets its own index and its own thread; a sensor that fails stops alone.
+The iAHRS output uses the Xsens units and axes (quaternion w x y z, rad/s, m/s^2 with gravity, deg C).
+One iAHRS update polls `q`, `g`, `a` (and `t` every 100th update) and takes about 11 ms at 115200 baud,
+so use `period: 10000` or more. The driver reopens the port after an unplug.
+The CP2102 adapters of the iAHRS all report serial `0001`, so the udev rules name them by USB port
+(`/dev/iAHRS0` = port 1-1.2, `/dev/iAHRS1` = port 1-1.3, `/dev/iAHRS2` = port 1-1.1, `/dev/iAHRS3` = port 1-1.4). Keep each IMU on its port, or edit `KERNELS` in
+`requirements/udev-rules.sh` (`udevadm info -q property -n /dev/ttyUSBx | grep ID_PATH`).
 
 ### Joystick test
 
@@ -147,11 +186,13 @@ axis_layout: generic
 ```bash
 cd ~/humanoid_controller/build
 ./examples/example_dualsense ../config/hardware/joy/dualsense.yaml
+./examples/example_f710 ../config/hardware/joy/f710.yaml
 ```
 
 ### Robot
-Robot classes, the robot executable and robot configs (`config/robot/<robot>/`) are on the
-generation branches: `arti-h1`, `arti-h2`, `arti-h3`. Check out the branch for your robot.
+Robot code (`robot/robots/<robot>/`, with its own README), its nodes and launch files (`ros2/<robot>/`) and its
+configs (`config/robot/<robot>/`) are on the generation branches: `arti-h1`, `arti-h2`, `arti-h3`. Check out the
+branch for your robot.
 
 ## ROS 2 (Jazzy)
 
@@ -164,11 +205,11 @@ as a component, so a launch file loads them all into one container with intra-pr
 | `imu` (`humanoid_controller::ImuNode`) | `hardware/sensor` | pub `imu/imu_<index>/data` (sensor_msgs/Imu), `imu/imu_<index>/temperature` (500 Hz), srv `imu/no_rotation_update` |
 | `joy` (`humanoid_controller::JoyNode`) | `hardware/joy` | pub `joy/state` (sensor_msgs/Joy, 100 Hz, only while the pad is connected; layout in `ros2/include/humanoid_controller/joy_layout.hpp`) |
 
-Each node reads the same hardware yaml as the plain programs (parameter `config_file`). The messages in `msg/` and
+Each node reads the same hardware yaml as the examples (parameter `config_file`). The messages in `msg/` and
 `srv/` are package-local: they carry hardware data inside the robot only. A robot class reaches the hardware through
 `robot/core/robot_io.hpp`; the ROS 2 version of that interface (`ros2/src/ros_robot_io.cpp`) reads these topics, so
 the control code is the same with and without ROS 2. Controller nodes, robot launch files and robot parameters are
-on the generation branches.
+on the generation branches (`ros2/<robot>/`).
 
 Build in a colcon workspace (ROS 2 Jazzy sourced, Setup steps 1-4 done):
 ```bash
@@ -178,16 +219,17 @@ cd ~/ros2_ws
 colcon build --packages-select humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 ```
-If `lib/xspublic` was built before (plain build), run `make clean` there once: the Xsens libraries are now built
-with `-fPIC` so they can go into the shared component libraries.
+The Xsens libraries are built with `-fPIC` in `third_party/xspublic` so they can go into the shared component
+libraries. A tree that built them before in `hardware/sensor/lib/xspublic` (the old place) can delete that directory.
 
 Hardware nodes only, paths relative to the directory you start from:
 ```bash
 cd ~/humanoid_controller/build
-ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/robot/<robot>/robot.yaml
+ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/robot/<robot>/<robot yaml>
 ```
 
-The plain cmake build above still works without ROS 2; it builds the libraries and the examples only.
+The plain cmake build above works without ROS 2; it builds the libraries, the examples, the bench tools and the host
+tests.
 
 ## Troubleshooting
 

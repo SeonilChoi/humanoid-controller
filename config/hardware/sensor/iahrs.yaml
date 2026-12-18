@@ -1,0 +1,28 @@
+# Four iAHRS IMUs (CP2102 USB serial). Both adapters report the same USB serial number (0001), so the udev rules
+# name them by USB port (requirements/udev-rules.sh): keep each IMU on its port.
+# period is in microseconds; one iAHRS update (q, g, a requests) takes ~11 ms at 115200 baud.
+sensors:
+  - index: 0
+    sensor: imu
+    type: iahrs
+    device: /dev/iAHRS0
+    baudrate: 115200
+    period: 10000
+  - index: 1
+    sensor: imu
+    type: iahrs
+    device: /dev/iAHRS1
+    baudrate: 115200
+    period: 10000
+  - index: 2
+    sensor: imu
+    type: iahrs
+    device: /dev/iAHRS2
+    baudrate: 115200
+    period: 10000
+  - index: 3
+    sensor: imu
+    type: iahrs
+    device: /dev/iAHRS3
+    baudrate: 115200
+    period: 10000

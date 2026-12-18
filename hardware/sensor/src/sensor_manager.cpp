@@ -1,4 +1,5 @@
 #include <chrono>
+#include <algorithm>
 #include <thread>
 #include <iostream>
 #include <stdexcept>
@@ -7,6 +8,7 @@
 
 #include "sensor/sensor_manager.hpp"
 #include "sensor/imu/xsens_mti.hpp"
+#include "sensor/imu/iahrs.hpp"
 
 sensor_manager::SensorManager::SensorManager(const std::string& config_file) {
     load(config_file);
@@ -72,11 +74,32 @@ void sensor_manager::SensorManager::load(const std::string& config_file) {
         if (sensor == "imu") {
             if (type == "xsens_mti") {
                 sensors_[sensor_index] = std::make_unique<imu::XsensMti>(period, device, baudrate);
-	    }
+	    } else if (type == "iahrs") {
+                sensors_[sensor_index] = std::make_unique<imu::Iahrs>(period, device, baudrate);
+            }
         }
 
-        sensors_[sensor_index]->initialize();
+        if (sensors_.find(sensor_index) == sensors_.end()) {
+            throw std::runtime_error("[SensorManager::load] Unknown sensor '" + sensor + "' of type '" + type + "'.");
+        }
+
+        try {
+            sensors_[sensor_index]->initialize();
+        } catch (const std::exception& e) {
+            throw std::runtime_error("[SensorManager::load] Sensor " + std::to_string(sensor_index) + " (" + type +
+                                     ", " + device + "): " + e.what());
+        }
     }
+}
+
+std::vector<uint8_t> sensor_manager::SensorManager::indices() const {
+    std::vector<uint8_t> result;
+
+    for (const auto& [index, sensor] : sensors_) result.push_back(index);
+
+    std::sort(result.begin(), result.end());
+
+    return result;
 }
 
 void sensor_manager::SensorManager::run(const uint8_t index) {
@@ -97,7 +120,7 @@ void sensor_manager::SensorManager::run(const uint8_t index) {
         }
 
     } catch (const std::exception& e) {
-        std::cerr << "[SensorManager::run] " << e.what() << std::endl;
-        running_.store(false);
+        // Only this sensor stops; its data goes stale (the robot detects that), the other sensors keep running.
+        std::cerr << "[SensorManager::run] Sensor " << static_cast<int>(index) << ": " << e.what() << std::endl;
     }
 }
