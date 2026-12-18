@@ -4,7 +4,6 @@ set -euo pipefail
 cat << 'EOF' | sudo tee /etc/udev/rules.d/99-humanoid-controller.rules
 ACTION=="add", KERNEL=="ttyACM*", SUBSYSTEM=="tty", ATTRS{idVendor}=="16d0", ATTRS{idProduct}=="117e", ATTRS{serial}=="2061317B5230", MODE="0666", SYMLINK+="CANable"
 KERNEL=="ttyUSB*", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6014", ATTRS{serial}=="FTBW2W11", MODE="0666", SYMLINK+="Unitree"
-KERNEL=="ttyUSB*", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6014", ATTRS{serial}=="FTBENY4L", MODE="0666", SYMLINK+="Dynamixel"
 KERNEL=="ttyUSB*", ATTRS{idVendor}=="2639", MODE="0666", SYMLINK+="Xsens"
 # iAHRS IMUs (CP2102, all with serial 0001): named by USB port, so keep each IMU on its port.
 KERNEL=="ttyUSB*", KERNELS=="1-1.2", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS0"
@@ -25,7 +24,7 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 sleep 1
 
-for dev in /dev/Unitree /dev/Dynamixel /dev/CANable /dev/Xsens /dev/esp32_safety /dev/iAHRS0 /dev/iAHRS1 /dev/iAHRS2 /dev/iAHRS3; do
+for dev in /dev/Unitree /dev/CANable /dev/Xsens /dev/esp32_safety /dev/iAHRS0 /dev/iAHRS1 /dev/iAHRS2 /dev/iAHRS3; do
     if [[ -e "$dev" ]]; then
         sudo chmod 777 "$dev"
     fi

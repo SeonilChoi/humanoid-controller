@@ -1,7 +1,0 @@
-# Every hardware library with a CMakeLists.txt (motor, sensor, joy, and the boards a generation branch adds)
-file(GLOB children LIST_DIRECTORIES true RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
-foreach(child ${children})
-    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${child}/CMakeLists.txt)
-        add_subdirectory(${child})
-    endif()
-endforeach()

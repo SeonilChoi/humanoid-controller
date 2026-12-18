@@ -16,34 +16,169 @@ find_package(Threads REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(pinocchio REQUIRED)
 
-# Host-only unit tests (no hardware, no ROS): ctest in the build directory, or colcon test. Shared tests are in
-# tests/, a robot's own tests in robot/robots/<robot>/.
+# One include root for all of our code: #include "hardware/motor/motor_manager.hpp", "policy/robot.hpp",
+# "ros2/topics.hpp", "<robot>/<file>.hpp".
+include_directories(${PROJECT_SOURCE_DIR})
+
+# Host-only unit tests (no hardware, no ROS): ctest in the build directory, or colcon test.
 option(HUMANOID_CONTROLLER_TESTS "Build the host-only unit tests" ON)
 if(HUMANOID_CONTROLLER_TESTS)
     enable_testing()
 endif()
 
-# Top-level dependencies of a robot (find_package that its hardware or robot directories need, visible everywhere):
-# robot/robots/<robot>/dependencies.cmake, on the generation branches.
-file(GLOB HUMANOID_CONTROLLER_ROBOT_DEPENDENCIES ${CMAKE_CURRENT_SOURCE_DIR}/robot/robots/*/dependencies.cmake)
-foreach(robot_dependencies ${HUMANOID_CONTROLLER_ROBOT_DEPENDENCIES})
-    include(${robot_dependencies})
+# ---- hardware/: motor bus, IMUs, pad --------------------------------------------------------------------------------
+
+add_library(motor hardware/motor/motor_manager.cpp)
+target_link_libraries(motor PRIVATE yaml-cpp Threads::Threads)
+
+add_library(joy
+    hardware/joy/joy_handler.cpp
+    hardware/joy/f710.cpp
+    hardware/joy/dualsense.cpp
+)
+target_link_libraries(joy PUBLIC yaml-cpp Threads::Threads usb-1.0)
+
+# Vendored Xsens SDK (third_party/xspublic), built in its own tree with its Makefiles. -fPIC: the static Xsens
+# libraries end up in the ROS 2 component libraries (shared).
+set(XSPUBLIC_DIR ${PROJECT_SOURCE_DIR}/third_party/xspublic)
+add_custom_target(xspublic_build
+    COMMAND ${CMAKE_COMMAND} -E env "CFLAGS=-fPIC" "CXXFLAGS=-fPIC" make
+    WORKING_DIRECTORY ${XSPUBLIC_DIR}
+)
+
+add_library(imu
+    hardware/imu/sensor_manager.cpp
+    hardware/imu/xsens_mti.cpp
+    hardware/imu/iahrs.cpp
+)
+add_dependencies(imu xspublic_build)
+target_include_directories(imu PUBLIC ${XSPUBLIC_DIR})
+target_link_libraries(imu PUBLIC
+    yaml-cpp
+    ${XSPUBLIC_DIR}/xscontroller/libxscontroller.a
+    ${XSPUBLIC_DIR}/xscommon/libxscommon.a
+    ${XSPUBLIC_DIR}/xstypes/libxstypes.a
+    pthread
+    dl
+)
+
+# ---- policy/: ONNX policy runner and the shared robot interfaces (Robot, robot_io, kinematics, controller) -------
+
+find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h HINTS $ENV{HOME}/.local/include)
+find_library(ONNXRUNTIME_LIB onnxruntime HINTS $ENV{HOME}/.local/lib)
+
+add_library(onnx_policy policy/onnx_policy.cpp)
+target_include_directories(onnx_policy PUBLIC ${ONNXRUNTIME_INCLUDE_DIR})
+target_link_libraries(onnx_policy PUBLIC yaml-cpp ${ONNXRUNTIME_LIB})
+
+add_library(robot INTERFACE)
+target_link_libraries(robot INTERFACE
+    motor
+    imu
+    joy
+    onnx_policy
+    yaml-cpp
+    Eigen3::Eigen
+    pinocchio::pinocchio
+)
+
+# ---- tools/: bench programs, one source file each (tools/<name>.cpp -> <build>/tools/<name>; not installed) -------
+
+file(GLOB HUMANOID_CONTROLLER_TOOLS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/tools/*.cpp)
+foreach(tool_source ${HUMANOID_CONTROLLER_TOOLS})
+    get_filename_component(tool ${tool_source} NAME_WE)
+    add_executable(${tool} ${tool_source})
+    target_link_libraries(${tool} PRIVATE motor imu joy yaml-cpp Threads::Threads)
+    set_target_properties(${tool} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
 endforeach()
 
-# Nothing below names a robot: hardware/, robot/robots/, tools/ and ros2/ pick up the directories a generation
-# branch adds (each with its own cmake file), so main and the generation branches share these lines.
-add_subdirectory(hardware)
-add_subdirectory(robot)
-add_subdirectory(examples)
-add_subdirectory(tools)
+# ---- tests/: shared host-only tests (plain executables, exit code 0 = pass; tests/check.hpp) ----------------------
+
 if(HUMANOID_CONTROLLER_TESTS)
-    add_subdirectory(tests)
+    add_executable(test_i3_arbiter tests/test_i3_arbiter.cpp)
+    add_test(NAME i3_arbiter COMMAND test_i3_arbiter)
 endif()
 
-# ROS 2 package (ros2/ros2.cmake): built when ROS 2 is sourced (colcon build). A plain cmake build without ROS 2
-# builds the libraries, the examples, the bench tools and the host tests.
+# ---- ros2/: ROS 2 package, built when ROS 2 is sourced (colcon build) ---------------------------------------------
+# A plain cmake build without ROS 2 builds the libraries, the bench tools and the host tests.
+
 option(HUMANOID_CONTROLLER_ROS2 "Build the ROS 2 nodes when ament_cmake is found" ON)
 find_package(ament_cmake QUIET)
+set(HUMANOID_CONTROLLER_WITH_ROS2 OFF)
 if(HUMANOID_CONTROLLER_ROS2 AND ament_cmake_FOUND)
-    include(ros2/ros2.cmake)
+    set(HUMANOID_CONTROLLER_WITH_ROS2 ON)
+endif()
+
+if(HUMANOID_CONTROLLER_WITH_ROS2)
+    find_package(rclcpp REQUIRED)
+    find_package(rclcpp_components REQUIRED)
+    find_package(sensor_msgs REQUIRED)
+    find_package(std_srvs REQUIRED)
+    find_package(builtin_interfaces REQUIRED)
+    find_package(rosidl_default_generators REQUIRED)
+
+    # Package-local interfaces between the hardware nodes and a controller node: every file in msg/ and srv/ (a
+    # generation branch adds its own there).
+    file(GLOB HUMANOID_CONTROLLER_INTERFACES RELATIVE ${PROJECT_SOURCE_DIR} CONFIGURE_DEPENDS
+        ${PROJECT_SOURCE_DIR}/msg/*.msg ${PROJECT_SOURCE_DIR}/srv/*.srv)
+    rosidl_generate_interfaces(${PROJECT_NAME}
+        ${HUMANOID_CONTROLLER_INTERFACES}
+        DEPENDENCIES builtin_interfaces
+    )
+    rosidl_get_typesupport_target(HUMANOID_CONTROLLER_TYPESUPPORT ${PROJECT_NAME} rosidl_typesupport_cpp)
+
+    # What every node of this package uses
+    add_library(humanoid_ros2_common INTERFACE)
+    target_link_libraries(humanoid_ros2_common INTERFACE
+        rclcpp::rclcpp
+        rclcpp_components::component
+        ${sensor_msgs_TARGETS}
+        ${std_srvs_TARGETS}
+        "${HUMANOID_CONTROLLER_TYPESUPPORT}"
+    )
+
+    # robot_io over the hardware nodes' topics, for controller nodes (static: linked into each controller component)
+    add_library(humanoid_ros_io STATIC ros2/ros_robot_io.cpp)
+    target_link_libraries(humanoid_ros_io PUBLIC humanoid_ros2_common motor imu joy)
+
+    # Hardware nodes. Each is a component (load it into a container) and also a standalone executable.
+    add_library(joy_node_component SHARED ros2/joy_node.cpp)
+    target_link_libraries(joy_node_component PRIVATE humanoid_ros2_common joy)
+    rclcpp_components_register_node(joy_node_component
+        PLUGIN "humanoid_controller::JoyNode"
+        EXECUTABLE joy_node)
+
+    add_library(motor_bus_node_component SHARED ros2/motor_bus_node.cpp)
+    target_link_libraries(motor_bus_node_component PRIVATE humanoid_ros2_common motor)
+    rclcpp_components_register_node(motor_bus_node_component
+        PLUGIN "humanoid_controller::MotorBusNode"
+        EXECUTABLE motor_bus_node)
+
+    add_library(imu_node_component SHARED ros2/imu_node.cpp)
+    target_link_libraries(imu_node_component PRIVATE humanoid_ros2_common imu yaml-cpp)
+    rclcpp_components_register_node(imu_node_component
+        PLUGIN "humanoid_controller::ImuNode"
+        EXECUTABLE imu_node)
+
+    install(TARGETS joy_node_component motor_bus_node_component imu_node_component
+        LIBRARY DESTINATION lib
+        ARCHIVE DESTINATION lib
+        RUNTIME DESTINATION bin
+    )
+    install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+endif()
+
+# ---- <robot>/robot.cmake: a robot's own library, tests, nodes and launch files ------------------------------------
+# Robot folders live on the generation branches (arti-h1, arti-h2, arti-h3); main has none. Nothing above names a
+# robot, so main merges into a generation branch without touching the same lines. A robot.cmake builds its ROS 2
+# parts only if(HUMANOID_CONTROLLER_WITH_ROS2).
+
+file(GLOB HUMANOID_CONTROLLER_ROBOTS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/*/robot.cmake)
+foreach(robot_cmake ${HUMANOID_CONTROLLER_ROBOTS})
+    include(${robot_cmake})
+endforeach()
+
+if(HUMANOID_CONTROLLER_WITH_ROS2)
+    ament_export_dependencies(rosidl_default_runtime)
+    ament_package()
 endif()
