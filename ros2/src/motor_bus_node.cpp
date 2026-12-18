@@ -4,6 +4,8 @@
 //                                   errors, running, comm_fault)
 //   srv  motor_bus/get_info         homing settings and PD gains from the yaml
 //   srv  motor_bus/set_homing_offset
+//   srv  motor_bus/stop             MotorManager::stop (bus threads end, masters shut down), as the plain programs do
+//                                   on exit; for the rest of the node's life (restart the launch to run again)
 // The bus behaves as in the plain executables: commands are applied as they arrive, there is no command timeout here
 // (the safety board / motor drivers handle a silent controller).
 //
@@ -18,6 +20,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
+#include <std_srvs/srv/trigger.hpp>
 
 #include "humanoid_controller/msg/motor_commands.hpp"
 #include "humanoid_controller/msg/motor_states.hpp"
@@ -57,6 +60,13 @@ public:
                     return;
                 }
                 manager_->set_homing_offset(q->index);
+                r->success = true;
+            });
+        stop_srv_ = create_service<std_srvs::srv::Trigger>(
+            topics::kMotorStop, [this](const std::shared_ptr<std_srvs::srv::Trigger::Request>,
+                                       std::shared_ptr<std_srvs::srv::Trigger::Response> r) {
+                manager_->stop();
+                RCLCPP_INFO(get_logger(), "motor bus stopped");
                 r->success = true;
             });
         timer_ = create_wall_timer(std::chrono::duration<double>(1.0 / rate), [this] { publish_states(); });
@@ -139,6 +149,8 @@ private:
     rclcpp::Service<srv::GetMotorInfo>::SharedPtr info_srv_;
 
     rclcpp::Service<srv::SetHomingOffset>::SharedPtr offset_srv_;
+
+    rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr stop_srv_;
 
     rclcpp::TimerBase::SharedPtr timer_;
 };

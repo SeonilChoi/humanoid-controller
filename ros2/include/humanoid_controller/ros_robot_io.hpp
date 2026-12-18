@@ -25,6 +25,7 @@
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <sensor_msgs/msg/temperature.hpp>
+#include <std_srvs/srv/trigger.hpp>
 
 #include "humanoid_controller/msg/motor_commands.hpp"
 #include "humanoid_controller/msg/motor_states.hpp"
@@ -45,7 +46,8 @@ public:
 
     void start() override {}
 
-    void stop() override {}
+    // motor_bus/stop: the bus ends as MotorManager::stop does in the plain programs (logged if it does not answer)
+    void stop() override;
 
     void write(const motor_interface::motor_command_t* command) override;
 
@@ -79,6 +81,8 @@ private:
     rclcpp::Client<srv::GetMotorInfo>::SharedPtr info_client_;
 
     rclcpp::Client<srv::SetHomingOffset>::SharedPtr offset_client_;
+
+    rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr stop_client_;
 
     std::size_t number_of_motors_{0};
 

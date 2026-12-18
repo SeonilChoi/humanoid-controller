@@ -160,7 +160,7 @@ as a component, so a launch file loads them all into one container with intra-pr
 
 | Node (plugin) | Library | Topics / services |
 |---|---|---|
-| `motor_bus` (`humanoid_controller::MotorBusNode`) | `hardware/motor` | sub `motor_bus/commands` (MotorCommands), pub `motor_bus/states` (MotorStates, 500 Hz), srv `motor_bus/get_info`, `motor_bus/set_homing_offset` |
+| `motor_bus` (`humanoid_controller::MotorBusNode`) | `hardware/motor` | sub `motor_bus/commands` (MotorCommands), pub `motor_bus/states` (MotorStates, 500 Hz), srv `motor_bus/get_info`, `motor_bus/set_homing_offset`, `motor_bus/stop` |
 | `imu` (`humanoid_controller::ImuNode`) | `hardware/sensor` | pub `imu/imu_<index>/data` (sensor_msgs/Imu), `imu/imu_<index>/temperature` (500 Hz), srv `imu/no_rotation_update` |
 | `joy` (`humanoid_controller::JoyNode`) | `hardware/joy` | pub `joy/state` (sensor_msgs/Joy, 100 Hz, only while the pad is connected; layout in `ros2/include/humanoid_controller/joy_layout.hpp`) |
 

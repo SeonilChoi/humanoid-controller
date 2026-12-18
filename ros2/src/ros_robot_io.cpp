@@ -34,6 +34,23 @@ RosMotorIO::RosMotorIO(rclcpp::Node& node, double state_timeout_s, double servic
         });
     info_client_ = node.create_client<srv::GetMotorInfo>(topics::kMotorGetInfo);
     offset_client_ = node.create_client<srv::SetHomingOffset>(topics::kMotorSetHomingOffset);
+    stop_client_ = node.create_client<std_srvs::srv::Trigger>(topics::kMotorStop);
+}
+
+void RosMotorIO::stop() {
+    try {
+        if (!stop_client_->service_is_ready()) {
+            RCLCPP_WARN(node_.get_logger(), "%s not available; the motor bus keeps its last command", topics::kMotorStop);
+            return;
+        }
+        auto future = stop_client_->async_send_request(std::make_shared<std_srvs::srv::Trigger::Request>());
+        if (future.wait_for(service_timeout_) != std::future_status::ready) {
+            stop_client_->remove_pending_request(future);
+            RCLCPP_WARN(node_.get_logger(), "%s did not answer", topics::kMotorStop);
+        }
+    } catch (const std::exception& e) {
+        RCLCPP_WARN(node_.get_logger(), "%s failed: %s", topics::kMotorStop, e.what());
+    }
 }
 
 bool RosMotorIO::wait_for_info(const std::function<bool()>& keep_running) {

@@ -17,6 +17,7 @@ constexpr const char* kMotorCommands = "motor_bus/commands";               // Mo
 constexpr const char* kMotorStates = "motor_bus/states";                   // MotorStates, bus -> controller
 constexpr const char* kMotorGetInfo = "motor_bus/get_info";                // GetMotorInfo
 constexpr const char* kMotorSetHomingOffset = "motor_bus/set_homing_offset";   // SetHomingOffset
+constexpr const char* kMotorStop = "motor_bus/stop";                       // std_srvs/Trigger: MotorManager::stop
 
 // imu node: one pair of topics per IMU, by its sensor.yaml index
 inline std::string imu_data(uint8_t index) { return "imu/imu_" + std::to_string(index) + "/data"; }   // sensor_msgs/Imu

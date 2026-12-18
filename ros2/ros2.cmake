@@ -12,6 +12,7 @@
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
@@ -37,6 +38,7 @@ target_link_libraries(humanoid_ros2_common INTERFACE
     rclcpp::rclcpp
     rclcpp_components::component
     ${sensor_msgs_TARGETS}
+    ${std_srvs_TARGETS}
     "${HUMANOID_CONTROLLER_TYPESUPPORT}"
 )
 
