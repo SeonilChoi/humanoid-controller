@@ -27,12 +27,8 @@ if(HUMANOID_CONTROLLER_TESTS)
     add_subdirectory(tests)
 endif()
 
-# Plain executable (no ROS 2): the same robot class on the hardware libraries in process. Kept as a fallback.
-add_executable(ARTI-H1 main.cpp)
-target_link_libraries(ARTI-H1 PRIVATE robot)
-
-# ROS 2 package (ros2/ros2.cmake): built when ROS 2 is sourced (colcon build). A plain cmake build without ROS 2
-# still builds the libraries, the examples, the tests and ARTI-H1 as before.
+# ROS 2 package (ros2/ros2.cmake): built when ROS 2 is sourced (colcon build); the robot runs only through it. A
+# plain cmake build without ROS 2 builds the libraries, the bench examples and the host tests.
 # ARTI-H1 adds the safety-link interfaces, the controller and safety-link nodes, its launch file and parameters.
 set(HUMANOID_CONTROLLER_EXTRA_INTERFACES
     msg/SafetyStatus.msg

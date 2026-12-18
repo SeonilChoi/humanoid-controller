@@ -26,16 +26,10 @@ namespace robot {
 
 class ArtiH1 : public Robot {
 public:
-    // model_file: ONNX policy to run instead of robot.yaml model_file (main.cpp --ppo / --model); empty = robot.yaml.
-    // sensors_only (main.cpp --no-homing): no motors / joystick, only the IMU test below can run.
-    // safety_link_file: ESP32 safety link config (main.cpp --safety-link); empty = robot.yaml safety_link_config_file
-    // if present, else no safety link.
-    explicit ArtiH1(const std::string& config_file, const std::string& model_file = "", bool sensors_only = false,
-                    const std::string& safety_link_file = "");
-
-    // Hardware from the caller (ROS 2 controller node: io over the hardware nodes' topics, safety_io over the
-    // safety_link node). io.motors == nullptr = sensors only (IMU test). safety_io == nullptr = no safety link; the
-    // robot.yaml safety_link_config_file is not opened here (the safety_link node owns the port).
+    // config_file: robot yaml (robot_olaf.yaml). model_file: walking ONNX instead of the yaml model_file (parameter
+    // model_file); empty = the yaml. Hardware from the caller (ROS 2 controller node: io over the hardware nodes'
+    // topics, safety_io over the safety_link node). io.motors == nullptr = sensors only (parameter imu_test_only):
+    // only the IMU test below can run. safety_io == nullptr = no safety link.
     ArtiH1(const std::string& config_file, const std::string& model_file, robot_io::RobotIO io,
            std::unique_ptr<safety::SafetyIO> safety_io);
 
@@ -47,26 +41,23 @@ public:
 
     void control() override;
 
-    // Observation check (main.cpp --observe): print every value of the last observation() in readable units (no
+    // Observation check (parameter observe): print every value of the last observation() in readable units (no
     // policy, the motors keep holding the default pose). Tilt / move the robot by hand and check the signs.
     void print_observation() const;
 
-    // Append the last observation() to the runtime log (if robot.yaml log_file is set); used by --observe.
+    // Append the last observation() to the runtime log (if the robot yaml log_file is set); used by observe.
     void log_observation();
 
-    // Test mode (main.cpp --blind-imu): the policy gets the pelvis tilt latched at the first observation and zero
-    // angular velocity instead of the IMU; the real IMU is still logged and still used for the max_tilt fall check.
-    void set_blind_imu(bool blind) { blind_imu_ = blind; }
-    // IMU stabilisation before the policy starts (main.cpp --imu-calib / --no-imu-calib), overrides policy.imu_still_time:
+    // IMU stabilisation before the policy starts (parameter imu_calibration on / off), overrides policy.imu_still_time:
     // on = gyro bias average over imu_still_time (10 s if the yaml has 0) + wait for the attitude to converge; off = skip.
     void set_imu_calibration(bool on) { imu_still_time_ = on ? (imu_still_time_ > 0.0 ? imu_still_time_ : 10.0) : 0.0; }
     double imu_still_time() const { return imu_still_time_; }
-    // control period of the policy loop (robot.yaml policy.control_dt): main.cpp runs observation() / control() at it
+    // control period of the policy loop (policy.control_dt): the controller node runs observation() / control() at it
     double control_dt() const { return control_dt_; }
-    // stop the olaf servo thread (it writes the motor commands); main.cpp calls it before Robot::stop()
+    // stop the olaf servo thread (it writes the motor commands); the controller node calls it before Robot::stop()
     void shutdown_servo();
 
-    // Home-offset check (main.cpp --no-torque): after homing (initialize()) every leg motor gets kp 0 (policy kd only,
+    // Home-offset check (parameter no_torque): after homing (initialize()) every leg motor gets kp 0 (policy kd only,
     // so the legs are limp but damped). Put the robot on the jig so that every joint sits at its zero (URDF zero = the
     // pose the jig is built for). update_limp_stats() averages each joint reading every control step (~2 s window);
     // print_limp_report() prints the reading, the left / right difference and, per motor, the homing_offset that would
@@ -77,7 +68,7 @@ public:
 
     void print_limp_report() const;
 
-    // IMU test (main.cpp --no-homing): reads every IMU listed under robot.yaml 'sensors' (imu_body and any extra one,
+    // IMU test (parameter imu_test_only): reads every IMU listed under the robot yaml 'sensors' (imu_body and any extra one,
     // e.g. iAHRS). imu_test_step() logs all of them to <log_file>_imu_<stamp>.csv every call; print_imu_test() prints
     // one line per IMU (roll / pitch / yaw, gyro, accel, temperature) and marks the IMU that is rotating, so turning one
     // sensor by hand shows which name / index it is.
@@ -144,9 +135,6 @@ public:
     Status status() const;
 
 private:
-    // construction shared by both constructors; external_safety: the caller supplies the safety link (may be null)
-    void construct(const std::string& config_file, const std::string& model_file, const std::string& safety_link_file,
-                   std::unique_ptr<safety::SafetyIO> safety_io, bool external_safety);
 
     bool autonomous_allowed_{false};
     bool autonomous_{false};
@@ -180,45 +168,20 @@ private:
 
     std::vector<Eigen::Vector3d> foot_toe_offsets_;
 
-    // Policy settings from robot.yaml 'policy' (must match the training env, see arti_h1_env_cfg.py).
-    controller::AmpController* amp_controller_{nullptr};
+    // Policy settings from the robot yaml 'policy' / 'olaf' (must match the training env, ArtiH1OlafEnv).
+    controller::AmpController* amp_controller_{nullptr};   // ONNX runner of the WALK policy (model_file)
 
     std::array<double, 12> default_pose_{};   // first reference frame, policy order
 
-    // robot.yaml policy.observation: "amp" (116-D ArtiH1AmpEnv layout, default) or "velocity" (45-D
-    // ArtiH1VelocityEnv layout: pelvis gyro 3, gravity in pelvis frame 3, joint pos - default 12, joint vel 12,
-    // previous actions 12, command 3). Fixed at construction; observation_size_ follows it.
-    bool velocity_obs_{false};
-
-    // robot.yaml policy.observation: "velocity_history" = 81-D (ArtiH1VelocityEnvCfg.obs_action_history): the 45-D
-    // layout with the last three actions a(t), a(t-1), a(t-2) and the last sent joint target - default pose before
-    // the command.
-    bool action_history_obs_{false};
-
-    // robot.yaml policy.target_rate_limit (rad/s, 0 = off; ArtiH1VelocityEnvCfg.target_rate_limit): each control
-    // step the joint target moves at most rate * control_dt from the previous target (Open Duck max_motor_velocity).
-    double target_rate_limit_{0.0};
-
-    // robot.yaml policy.target_lowpass_alpha (ArtiH1VelocityEnvCfg.target_lowpass_alpha, 1 = off): before the rate limit
-    // the joint target becomes previous + alpha * (q_des - previous). 11-11 r12 run: without it the joints chattered
-    // at 30 Hz (period-2 limit cycle between the policy and the fast real joints).
-    double target_lowpass_alpha_{1.0};
-
-    std::size_t observation_size_{116};
+    std::size_t observation_size_{80};       // log width (olaf walk 80; standing pads one column)
 
     std::array<double, 12> policy_kp_{};      // motor.yaml kp / kd, driver units, motor index order
 
     std::array<double, 12> policy_kd_{};
 
-    std::array<double, 3> command_scale_{};   // observation = command * command_scale
-
-    std::array<double, 3> command_max_{};     // command at full stick: vx (m/s), vy (m/s), yaw rate (rad/s)
-
-    double gait_phase_rate_{0.0};             // gait clock, cycles per second
-
     double control_dt_{1.0 / 60.0};
 
-    double gait_phase_{0.0};                  // 0 = left single support start, as in the reference clips
+    double gait_phase_{0.0};                  // logged 'phase' column: olaf walk phase (0 while standing)
 
     double initial_gait_phase_{0.0};          // clock at the policy start (training standstill = reference frame 0)
 
@@ -250,35 +213,23 @@ private:
 
     bool imu_stale_{false};                   // set in observation(), control() stops on it
 
-    bool blind_imu_{false};
-
-    bool blind_latched_{false};
-
-    Eigen::Matrix3d blind_heading_R_root_{Eigen::Matrix3d::Identity()};
-
-    double true_tilt_cos_{1.0};               // z of the real pelvis z axis (max_tilt check, also when blind)
+    double true_tilt_cos_{1.0};               // z of the real pelvis z axis (max_tilt check)
 
     Eigen::Quaterniond update_attitude(const sensor_interface::imu_data_t& imu_data, const Eigen::Quaterniond& mti_q);
 
-    // Standing (training cfg gait_rest_phases / stand_command_threshold): under a zero command the clock runs on to
-    // the next rest phase (mid double support) and stops there; empty = the clock always runs.
-    std::vector<double> gait_rest_phases_;
-
-    double stand_command_threshold_{0.0};
-
     double stick_deadzone_{0.0};                 // |stick| below it counts as 0, so a released stick means "stand"
 
-    std::array<double, 3> command_{};           // last command (vx m/s, vy m/s, yaw rate rad/s)                    // rad; beyond it the policy stops and the joints are only damped
+    std::array<double, 3> command_{};           // last walk command (vx m/s, vy m/s, yaw rate rad/s)
 
     std::array<double, 12> previous_actions_{};
 
-    std::array<double, 12> previous_actions2_{};   // a(t-1), velocity_history observation
+    std::array<double, 12> previous_actions2_{};   // a(t-1)
 
-    std::array<double, 12> previous_actions3_{};   // a(t-2), velocity_history observation
+    std::array<double, 12> previous_actions3_{};   // a(t-2) (shifted with the history, not observed)
 
-    std::array<double, 12> q_target_{};            // last joint target sent (rad, policy order, after the rate limit)
+    std::array<double, 12> q_target_{};            // last joint target sent (rad, policy order)
 
-    // Runtime log (robot.yaml 'log_file', empty = off): one CSV row per control step with the observation, the ONNX
+    // Runtime log (robot yaml 'log_file', empty = off): one CSV row per control step with the observation, the ONNX
     // outputs, the motor states and the raw IMU, so a real run can be replayed / compared with the simulator.
     std::FILE* log_file_{nullptr};
 
@@ -309,7 +260,7 @@ private:
     // Fault hold (11-13, user): an IMU stop (no new samples for imu_stale_time), a motor link fault (MotorManager
     // comm_fault) or a lost joystick no longer damps the joints and exits. The policy stops, every joint is held by
     // the policy kp / kd at the last joint target, which then moves to the default stance over fault_settle_time
-    // (robot.yaml policy.fault_settle_time, s; 0 = freeze exactly where it was), and the program keeps running and
+    // (policy.fault_settle_time, s; 0 = freeze exactly where it was), and the program keeps running and
     // logging (CSV column 'fault') until Ctrl+C. The hold is latched: a fault that clears is reported but the policy
     // does not restart. A fall (tilt > max_tilt) still damps the joints and exits.
     // 16 / 32: ESP32 safety link emergency stop (latched) / ToF protective stop cause present (log only, not a hold)
@@ -323,7 +274,7 @@ private:
     std::array<double, 12> hold_from_{};             // policy order: joint target when the hold started
     std::chrono::steady_clock::time_point hold_start_{};
     double fault_settle_time_{1.0};
-    // robot.yaml policy.joy_loss_hold (default false): a lost joystick only logs a FAULT and the policy keeps running
+    // policy.joy_loss_hold (default false): a lost joystick only logs a FAULT and the policy keeps running
     // on the zero command (stands, walks again once the pad is back); true = hold the pose like an IMU / motor fault.
     // 11-13: the DualSense dropped every ~10 s over Bluetooth and the latched hold made every run unusable.
     bool joy_loss_hold_{false};
@@ -344,7 +295,6 @@ private:
     // Pad combos (F710: LB / RB = l1 / r1, Y = triangle, X = square), held rearm_hold_ms / tof_cal_hold_ms:
     //   L1 + R1 + triangle: re-arm request (rearm_seq + 1) if the link is healthy and the ESP32 reports no latched fault
     //   L1 + R1 + square  : ToF floor calibration (CMD_TOF_CAL), standing only
-    std::string safety_config_file_;
     std::unique_ptr<safety::SafetyIO> safety_link_;
     safety::LinkView safety_view_{};    // last view, taken in safety_service()
     bool safety_healthy_{false};
@@ -366,7 +316,7 @@ private:
     int safety_fault_bits() const;
 
     // ---------------------------------------------------------------------------------------------------------------
-    // robot.yaml policy.observation: "olaf" = arti_h1_olaf (arXiv 2512.16705) walking + standing policies, one ONNX
+    // policy.observation: "olaf" (the only one) = arti_h1_olaf (arXiv 2512.16705) walking + standing policies, one ONNX
     // each (model_file = walking, olaf.stand_model_file = standing), switched with the pad (cross = walk, circle =
     // stand; the robot starts standing). Observation = ArtiH1OlafEnv._get_observations (policy order):
     //   pelvis position relative to the path frame (x, y, height) 3, pelvis orientation relative to the path frame

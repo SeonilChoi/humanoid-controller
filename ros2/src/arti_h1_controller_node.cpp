@@ -1,8 +1,8 @@
 // arti_h1_controller node: the ARTI-H1 robot class (robot/robots/ARTI_H1, ONNX policies, state machine, fault hold,
 // safety reactions) on the hardware nodes, plus the thin I3 interface to the gateway / behaviour side.
 //
-// The control loop runs in this node's own thread on a steady clock at policy.control_dt (olaf: 50 Hz), exactly as
-// the plain ARTI-H1 executable's main loop: observation() then control() every period. It never runs in an executor
+// The control loop runs in this node's own thread on a steady clock at policy.control_dt (olaf: 50 Hz):
+// observation() then control() every period. It never runs in an executor
 // callback. Hardware data comes through robot_io over the hardware nodes' topics (RosMotorIO / RosImuIO / RosJoyIO),
 // the safety board through the safety_link node (RosSafetyIO). The ESP32 heartbeat counter advances only from this
 // loop (one SafetyHostState per tick), so a hung controller stops it.
@@ -16,23 +16,21 @@
 // Commands move the robot only in autonomous mode (parameter i3.enable, then START on the pad in stand-neutral);
 // the physical pad always takes over (ArtiH1::olaf_update_mode).
 //
-// Parameters (the plain executable's flags in brackets):
-//   robot_config_file          robot yaml (<config_file>)
-//   model_file                 ONNX policy instead of robot.yaml model_file, "" = robot.yaml (--model)
-//   use_ppo_model              robot.yaml ppo_model_file (--ppo)
-//   observe                    home, hold the default pose, print the observation (--observe)
-//   no_torque                  home, legs limp, homing offset report (--no-torque)
-//   blind_imu                  (--blind-imu)
-//   imu_calibration            "yaml" | "on" | "off" (default / --imu-calib / --no-imu-calib)
-//   imu_test_only              IMU test, no motors / pad / safety link (--no-homing)
-//   use_safety_link            talk to the safety_link node (the launch file sets it with the node) (--safety-link)
+// Parameters:
+//   robot_config_file          robot yaml (robot_olaf.yaml)
+//   model_file                 walking ONNX instead of the robot yaml model_file, "" = the yaml
+//   observe                    home, hold the default pose, print the observation
+//   no_torque                  home, legs limp, homing offset report
+//   imu_calibration            "yaml" | "on" | "off": IMU stabilisation as policy.imu_still_time / forced on / off
+//   imu_test_only              IMU test, no motors / pad / safety link
+//   use_safety_link            talk to the safety_link node (the launch file sets it with the node)
 //   safety_link_config_file    safety_link.yaml, read for the hold times and timeouts
-//   start_delay                s between initialize() and the policy (10.0; fixed in the plain executable)
+//   start_delay                s between initialize() and the policy (10.0)
 //   motor_state_timeout        s: motor states older than this = motor link fault (0.1)
 //   joy_timeout                s: pad messages older than this = pad lost (0.2)
 //   imu_wait_timeout           s: wait for the first IMU sample at start (5.0)
 //   service_timeout            s: hardware node services (2.0)
-//   shutdown_on_exit           end the whole process when the control loop ends, as the plain executable exits (true)
+//   shutdown_on_exit           end the whole process when the control loop ends (true)
 //   i3.enable                  autonomous mode available (false)
 //   i3.watchdog_timeout        s: commander heartbeat (0.3)
 //   i3.pad_threshold           stick deflection that counts as pad input / not neutral (0.3)
@@ -86,10 +84,8 @@ public:
           arbiter_(kI3Major, declare_parameter<double>("i3.watchdog_timeout", 0.3)) {
         robot_config_file_ = declare_parameter<std::string>("robot_config_file", "");
         model_file_ = declare_parameter<std::string>("model_file", "");
-        const bool use_ppo = declare_parameter<bool>("use_ppo_model", false);
         observe_ = declare_parameter<bool>("observe", false);
         no_torque_ = declare_parameter<bool>("no_torque", false);
-        blind_imu_ = declare_parameter<bool>("blind_imu", false);
         imu_calibration_ = declare_parameter<std::string>("imu_calibration", "yaml");
         imu_test_only_ = declare_parameter<bool>("imu_test_only", false);
         const bool use_safety_link = declare_parameter<bool>("use_safety_link", false);
@@ -109,13 +105,6 @@ public:
             throw std::runtime_error("[arti_h1_controller] imu_calibration must be yaml, on or off.");
         }
         const YAML::Node robot_yaml = YAML::LoadFile(robot_config_file_);
-        if (use_ppo) {
-            const YAML::Node ppo = robot_yaml["ppo_model_file"];
-            if (!ppo || ppo.as<std::string>().empty()) {
-                throw std::runtime_error("[arti_h1_controller] use_ppo_model: robot yaml has no ppo_model_file.");
-            }
-            model_file_ = ppo.as<std::string>();
-        }
 
         // Hardware IO on this node (subscriptions and clients; the container's executor serves them)
         std::vector<uint8_t> imu_indices;
@@ -183,7 +172,7 @@ private:
         if (thread_.joinable() && std::this_thread::get_id() != thread_.get_id()) thread_.join();
     }
 
-    // The plain executable's main(), as a thread.
+    // Start-up, run and shut-down sequence of the robot, as a thread.
     void run() {
         const auto keep = [this] { return keep_running(); };
         std::unique_ptr<robot::ArtiH1> robot;
@@ -210,10 +199,6 @@ private:
             if (imu_calibration_ != "yaml") robot->set_imu_calibration(imu_calibration_ == "on");
             RCLCPP_INFO(get_logger(), "IMU stabilisation: %s",
                         robot->imu_still_time() > 0.0 ? "ON" : "OFF");
-            if (blind_imu_) {
-                robot->set_blind_imu(true);
-                RCLCPP_INFO(get_logger(), "blind_imu: the policy does NOT see the IMU");
-            }
 
             robot->start();
             robot->safety_start();
@@ -230,7 +215,7 @@ private:
                 return finish();
             }
 
-            // start delay in short pieces, so a shutdown does not wait for it (the plain executable sleeps 10 s)
+            // start delay in short pieces, so a shutdown does not wait for it
             const auto delay_end = std::chrono::steady_clock::now() + std::chrono::duration<double>(start_delay_);
             while (keep_running() && std::chrono::steady_clock::now() < delay_end) {
                 robot->safety_sleep(std::chrono::milliseconds(100));
@@ -247,14 +232,14 @@ private:
 
     void shutdown(robot::ArtiH1& robot) {
         robot.shutdown_servo();
-        robot.stop();          // motor_bus/stop: the bus ends as in the plain executable
+        robot.stop();          // motor_bus/stop: the motor bus threads end
         robot.safety_stop();   // power request off: the ESP32 opens the motor contactor
     }
 
     void finish() {
         RCLCPP_INFO(get_logger(), "control loop ended");
         if (shutdown_on_exit_ && running_.load()) {
-            // the plain executable exits here; end the whole process so the launch shows it
+            // end the whole process so the launch shows it
             get_node_base_interface()->get_context()->shutdown("arti_h1_controller: control loop ended");
         }
     }
@@ -374,7 +359,6 @@ private:
     std::string model_file_;
     bool observe_{false};
     bool no_torque_{false};
-    bool blind_imu_{false};
     std::string imu_calibration_;
     bool imu_test_only_{false};
     double start_delay_{10.0};

@@ -25,8 +25,9 @@ The policies are trained in `/opt/isaac/projects/humanoid_sim` (successor of `ar
   (`https://x-access-token:<token>@github.com/SeonilChoi/humanoid_controller.git arti-h1:arti-h1`) and never
   store it. Commit and push only when asked. The user also commits robot logs to this branch from the robot PC, so
   `git fetch` before committing and expect fast-forward conflicts.
-- **Build:** only on the robot PC (Jetson Orin, `~/humanoid_controller_olaf`): `mkdir -p build && cd build && cmake .. && make -j2`.
-  This dev PC has no yaml-cpp / onnxruntime / system Eigen, so the full build cannot be checked here. For a header-only
+- **Build:** only on the robot PC (Jetson Orin, `~/humanoid_controller_olaf`): the robot with colcon
+  (`colcon build --packages-up-to humanoid_controller`, humanoid_interfaces in the same workspace); the bench programs
+  and host tests also with a plain `mkdir -p build && cd build && cmake .. && make -j2`. This dev PC has no yaml-cpp / onnxruntime / system Eigen, so the full build cannot be checked here. For a header-only
   change (for example `olaf_inekf.hpp`), compile a small test program against it with a local Eigen copy, and say
   clearly that the full build was not checked.
 - **Real logs:** `arti_h1_olaf_run_<YYYYMMDD_HHMMSS>.csv`, written on the robot. Logs are not kept in git: on 12-18
@@ -36,23 +37,21 @@ The policies are trained in `/opt/isaac/projects/humanoid_sim` (successor of `ar
 
 ## 3. Running
 
+The robot runs only on ROS 2 (README "Robot (ARTI-H1)"). From `build/` (relative paths in the yaml files resolve from
+there):
 ```bash
 cd ~/humanoid_controller_olaf/build
-./ARTI-H1 ../config/robot/ARTI-H1/robot_olaf.yaml             # starts STAND; pad cross = WALK, circle = STAND
-./ARTI-H1 ../config/robot/ARTI-H1/robot_olaf.yaml --observe   # estimator / observation check, no policy
+ros2 launch humanoid_controller arti_h1.launch.py                  # starts STAND; pad cross = WALK, circle = STAND
+ros2 launch humanoid_controller arti_h1.launch.py observe:=true    # estimator / observation check, no policy
+ros2 launch humanoid_controller arti_h1.launch.py safety_link:=../config/robot/ARTI-H1/safety_link.yaml
 ```
-Other flags: `--imu-calib` / `--no-imu-calib` (default `policy.imu_still_time: 10` s of gyro bias and attitude
-convergence), `--blind-imu`, `--model <onnx>`, `--no-torque` (home, then both legs limp: put the robot on the
-jig at the joint zero and read the suggested `homing_offset` per motor; README), `--no-homing` (IMU test only: motor
-ports and joystick are never opened; every IMU in the yaml `sensors` is logged to `<log_file>_imu_<stamp>.csv` and
-printed, the rotating one is marked; `robot_olaf_exp.yaml` = robot_olaf.yaml + two iAHRS IMUs (iAHRS0 / iAHRS1), not used by the policy).
-Ctrl+C stops and flushes the log.
-
-ROS 2 (Jazzy, same robot class and loop; README "ARTI-H1 on ROS 2"): build with colcon on the robot PC
-(`colcon build --packages-up-to humanoid_controller`, humanoid_interfaces in the same workspace), then from `build/`:
-`ros2 launch humanoid_controller arti_h1.launch.py [observe:=true] [safety_link:=../config/robot/ARTI-H1/safety_link.yaml]`.
-The flags above are launch arguments / parameters (`config/robot/ARTI-H1/ros2.yaml`). The control tick stays a steady
-timer in the controller node's own thread, never a subscription callback; keep it that way. Host tests:
+Other launch arguments (parameters in `config/robot/ARTI-H1/ros2.yaml`): `imu_calibration:=on|off` (default
+`policy.imu_still_time: 10` s of gyro bias and attitude convergence), `model_file:=<onnx>`, `no_torque:=true` (home,
+then both legs limp: put the robot on the jig at the joint zero and read the suggested `homing_offset` per motor;
+README), `imu_test_only:=true` (IMU test only: no motor bus, pad or safety link; every IMU in the yaml `sensors` is
+logged to `<log_file>_imu_<stamp>.csv` and printed, the rotating one is marked), `i3:=true` (autonomous mode).
+Ctrl+C stops and flushes the log; a fall or an error also ends the launch. The control tick stays a steady timer in
+the controller node's own thread, never a subscription callback; keep it that way. Host tests:
 `colcon test --packages-select humanoid_controller` or `ctest` in a plain build.
 Hip roll static compliance test on the jig (12-02): `./examples/example_hiproll_static ../config/robot/ARTI-H1/motor.yaml
 ../config/sysid/hiproll_static.yaml ./hiproll_logs --leg L|R [--dry-run --fast]`, analysis
@@ -134,8 +133,8 @@ each policy's control input g** instead of joint targets. Keep this structure wh
 
 | Key | Value | Must match |
 |---|---|---|
-| `model_file` | `agent_olaf_walk16_240000.onnx` (walk_16, since 11-27, robot test pending: less stomping in sim). Fallbacks: `agent_olaf_walk15_480000.onnx` (walk_15; 11-26 robot: shook and stomped), `agent_olaf_walk_smooth_480000.onnx` (walk_10); walk_13 spun and fell on the robot | — |
-| `olaf.stand_model_file` | `agent_olaf_stand_stage6_480000.onnx` (stage 6, since 11-26, robot test pending). Fallback: `agent_olaf_stand_smooth_72000.onnx` (stand_07); stage 4 / 5 shook at 7-9 Hz | — |
+| `model_file` | `agent_olaf_walk_smooth_480000.onnx` (the only walking ONNX kept in the repo) | — |
+| `olaf.stand_model_file` | `agent_olaf_stand_smooth_72000.onnx` (stand_07; the only standing ONNX kept) | — |
 | `olaf.walk_keys_file` | `olaf_walk_keys.yaml` | `export_onnx.py --keys_out` (reference clip keys) |
 | `policy.control_dt` | 0.02 | decimation 12 at 600 Hz |
 | `policy.default_pose` | standing pose (hip_pitch 0.33555, knee −0.67109, ankle_pitch −0.33555) | env init joint_pos |
@@ -148,8 +147,7 @@ each policy's control input g** instead of joint targets. Keep this structure wh
 | `olaf.contact_tolerance`, `olaf.ekf.*` | 0.012 m, noise values, `freeze_gyro_bias_z: true` | `est_contact_tolerance`, `ekf_*`, `ekf_freeze_gyro_bias_z` |
 | `foots[].offset`, `sensors[].translation` | sole (−0.026, 0, −0.051), IMU (0.04688, 0, 0.34667) | `ARTI_H1_*_FOOT_OFFSET_FROM_FOOT_LINK`, IMU offset |
 
-Motor homing and joint zero (−20/40/−20 deg) are in `motor.yaml` and are shared with the velocity-policy line; do not
-change them for Olaf.
+Motor homing and joint zero (−20/40/−20 deg) are in `motor.yaml`; do not change them for Olaf.
 
 ## 6. Deploying new policies
 
@@ -158,8 +156,8 @@ change them for Olaf.
    `--keys_out <tmp>.yaml` and diff it against `olaf_walk_keys.yaml`). The script checks ONNX against torch (≤ 1e-6).
    The run directory needs `params/env.yaml`; if the server sent only a checkpoint, copy the params of a stage whose
    export fields (joint names, init pose, action scales, joint limits, observation size) are identical.
-2. Point `model_file` / `olaf.stand_model_file` at the new files. The comment states what the policy is, its key sim
-   numbers, and the previous file (the fallback).
+2. Point `model_file` / `olaf.stand_model_file` at the new files. The comment states what the policy is and its key
+   sim numbers. Only the models the yaml names are kept in the repo; an older one comes back from git history.
 3. Commit the ONNX files and the yaml together; put the sim evaluation numbers in the commit message.
 4. Deploy only policies that pass the criteria in `humanoid_sim/CLAUDE.md` section 4, or say clearly which criterion
    they fail. The sim stand tremor proxy is no longer a gate (stage 5 passed it better than stage 4 and shook worse);
@@ -172,7 +170,7 @@ change them for Olaf.
 - Watch for: standing tremor (8-10 Hz shaking); in-place rotation with sticks released; behaviour right after a turn
   ends and right after WALK → STAND.
 - Faults print `[ArtiH1] t=... s FAULT: ...`; the CSV `fault` column has bits 1 IMU, 2 motor link, 4 joystick,
-  8 holding. A fall (tilt > `max_tilt` 0.7 rad) damps the joints and exits. On 11-20 all 8 Unitree motors went stale at
+  8 holding. A fall (tilt > `max_tilt` 0.7 rad) damps the joints and ends the launch. On 11-20 all 8 Unitree motors went stale at
   71 s at once (bus / power); the hold worked.
 - Logs: the run writes `arti_h1_olaf_run_<timestamp>.csv` with `t, phase, obs_0..79, q_des_*, action_*,
   pos_/vel_/tau_/temp_<joint>, imu_q*, imu_g*, imu_a*, fault, olaf_walk, est_x..est_vz, path_x/y/psi, contact_l/r,

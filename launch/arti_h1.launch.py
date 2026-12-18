@@ -9,11 +9,11 @@ Nodes: motor_bus, imu, joy, safety_link (only with a safety link config), arti_h
 The hardware yaml files come from the robot yaml (motor_manager_config_file, sensor_manager_config_file,
 joy_handler_config_file), the safety link config from the safety_link argument or the robot yaml's
 safety_link_config_file. Relative paths resolve against workdir (default: the directory ros2 launch is started
-from), and the container runs in workdir, so the robot yaml's own relative paths (urdf, onnx, log_file) work as with
-the plain executable started from build/. Node parameters: params (config/robot/ARTI-H1/ros2.yaml); single values
+from), and the container runs in workdir, so the robot yaml's own relative paths (urdf, onnx, log_file) resolve from
+build/. Node parameters: params (config/robot/ARTI-H1/ros2.yaml); single values
 can be overridden with the arguments below.
 
-imu_test_only:=true starts only the imu node and the controller (no motor bus, pad or safety link), as --no-homing.
+imu_test_only:=true starts only the imu node and the controller (no motor bus, pad or safety link).
 When the controller's loop ends (Ctrl+C, a fall, an error) the whole launch ends.
 """
 
@@ -63,7 +63,7 @@ def _setup(context):
     for name in ("model_file", "imu_calibration"):
         if arg(name):
             controller[name] = arg(name)
-    for name in ("observe", "no_torque", "blind_imu", "use_ppo_model"):
+    for name in ("observe", "no_torque"):
         if arg(name):
             controller[name] = _bool(arg(name))
     if arg("i3"):
@@ -90,12 +90,10 @@ def generate_launch_description():
         ("robot_config", "../config/robot/ARTI-H1/robot_olaf.yaml", "robot yaml"),
         ("params", "../config/robot/ARTI-H1/ros2.yaml", "node parameters"),
         ("safety_link", "", "safety_link.yaml; default robot yaml safety_link_config_file; none = no safety link"),
-        ("imu_test_only", "false", "IMU test only (--no-homing)"),
-        ("model_file", "", "ONNX policy instead of the robot yaml model_file (--model)"),
-        ("use_ppo_model", "", "robot yaml ppo_model_file (--ppo)"),
-        ("observe", "", "observation check (--observe)"),
-        ("no_torque", "", "legs limp, homing offset report (--no-torque)"),
-        ("blind_imu", "", "(--blind-imu)"),
+        ("imu_test_only", "false", "IMU test only"),
+        ("model_file", "", "walking ONNX instead of the robot yaml model_file"),
+        ("observe", "", "observation check, no policy"),
+        ("no_torque", "", "legs limp, homing offset report"),
         ("imu_calibration", "", "yaml | on | off"),
         ("i3", "", "autonomous mode available (i3.enable)"),
     ]

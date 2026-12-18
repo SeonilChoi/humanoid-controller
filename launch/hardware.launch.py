@@ -1,10 +1,10 @@
 """Hardware nodes only (motor bus, IMUs, pad) in one component container, intra-process.
 
-    ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/robot/<robot>/robot.yaml
+    ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/robot/<robot>/<robot yaml>
 
-robot_config is the robot yaml of the plain executables; its motor_manager_config_file, sensor_manager_config_file
+robot_config is the robot yaml; its motor_manager_config_file, sensor_manager_config_file
 and joy_handler_config_file name the hardware yaml files (read only). Relative paths resolve against workdir (default:
-the directory ros2 launch is started from), as with the plain executables started from build/. Set
+the directory ros2 launch is started from, normally build/). Set
 motor_config / sensor_config / joy_config to use other files, or to "none" to leave a node out.
 
 Nothing here moves a motor by itself: the motor bus sends zero commands until a controller node publishes.

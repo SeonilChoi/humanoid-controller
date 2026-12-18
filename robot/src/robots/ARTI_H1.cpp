@@ -25,16 +25,7 @@
 namespace {
 
 constexpr std::size_t NUM_JOINTS = 12;
-// root tan-norm 6, angular velocity 3, joint tan-norm 72, joint velocity 12, toes 6, previous actions 12,
-// gait phase sin/cos 2, commands 3 (ArtiH1AmpEnv._get_observations).
-constexpr std::size_t OBSERVATION_SIZE = 116;
-// ArtiH1VelocityEnv._get_observations: gyro 3, gravity 3, joint pos - default 12, joint vel 12, previous actions 12,
-// command 3 (robot.yaml policy.observation: velocity).
-constexpr std::size_t VELOCITY_OBSERVATION_SIZE = 45;
-// obs_action_history: gyro 3, gravity 3, joint pos - default 12, joint vel 12, actions a(t), a(t-1), a(t-2) 36,
-// joint target - default 12, command 3 (robot.yaml policy.observation: velocity_history).
-constexpr std::size_t VELOCITY_HISTORY_OBSERVATION_SIZE = 81;
-// arti_h1_olaf ArtiH1OlafEnv (robot.yaml policy.observation: olaf): walking 80, standing 79 (see ARTI_H1.hpp).
+// arti_h1_olaf ArtiH1OlafEnv (robot yaml policy.observation: olaf): walking 80, standing 79 (see ARTI_H1.hpp).
 constexpr std::size_t OLAF_WALK_OBSERVATION_SIZE = 80;
 constexpr std::size_t OLAF_STAND_OBSERVATION_SIZE = 79;
 constexpr auto STAND_UP_TIME = std::chrono::seconds(3);
@@ -74,35 +65,18 @@ template <std::size_t M>
 std::array<double, M> read_array(const YAML::Node& node, const char* key) {
     const auto values = node[key].as<std::vector<double>>();
     if (values.size() != M) {
-        throw std::runtime_error(std::string("[ArtiH1] robot.yaml policy.") + key + " needs " + std::to_string(M) + " values.");
+        throw std::runtime_error(std::string("[ArtiH1] robot yaml ") + key + " needs " + std::to_string(M) + " values.");
     }
     std::array<double, M> out{};
     std::copy(values.begin(), values.end(), out.begin());
     return out;
 }
 
-void append_rotation(const Eigen::Matrix3d& value, std::vector<double>& vector) {
-    append_vector(value.col(0), vector);
-    append_vector(value.col(2), vector);
-}
-
 } // namespace
-
-robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_file, bool sensors_only,
-                      const std::string& safety_link_file)
-    : robot::Robot(config_file, sensors_only) {
-    construct(config_file, model_file, safety_link_file, nullptr, false);
-}
 
 robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_file, robot_io::RobotIO io,
                       std::unique_ptr<safety::SafetyIO> safety_io)
     : robot::Robot(config_file, std::move(io)) {
-    construct(config_file, model_file, "", std::move(safety_io), true);
-}
-
-void robot::ArtiH1::construct(const std::string& config_file, const std::string& model_file,
-                              const std::string& safety_link_file, std::unique_ptr<safety::SafetyIO> safety_io,
-                              bool external_safety) {
     const bool sensors_only = this->sensors_only();
     const bool model_override = !model_file.empty() && model_file != model_file_;
     if (!model_file.empty()) model_file_ = model_file;
@@ -138,30 +112,15 @@ void robot::ArtiH1::construct(const std::string& config_file, const std::string&
     controller_->initialize();
 
     const YAML::Node policy = YAML::LoadFile(config_file)["policy"];
-    if (!policy) throw std::runtime_error("[ArtiH1::ArtiH1] robot.yaml has no 'policy' section.");
+    if (!policy) throw std::runtime_error("[ArtiH1::ArtiH1] robot yaml has no 'policy' section.");
     default_pose_ = read_array<NUM_JOINTS>(policy, "default_pose");
-    if (policy["observation"]) {
-        const auto type = policy["observation"].as<std::string>();
-        if (type == "velocity") {
-            velocity_obs_ = true;
-        } else if (type == "velocity_history") {
-            velocity_obs_ = true;
-            action_history_obs_ = true;
-        } else if (type == "olaf") {
-            olaf_obs_ = true;
-        } else if (type != "amp") {
-            throw std::runtime_error(
-                "[ArtiH1::ArtiH1] robot.yaml policy.observation must be 'amp', 'velocity', 'velocity_history' or 'olaf'.");
-        }
+    // the Olaf walk / stand policies are the only ones this controller runs
+    if (!policy["observation"] || policy["observation"].as<std::string>() != "olaf") {
+        throw std::runtime_error("[ArtiH1::ArtiH1] robot yaml policy.observation must be 'olaf'.");
     }
-    observation_size_ = olaf_obs_            ? OLAF_WALK_OBSERVATION_SIZE   // log width; standing pads one column
-                        : action_history_obs_ ? VELOCITY_HISTORY_OBSERVATION_SIZE
-                        : velocity_obs_       ? VELOCITY_OBSERVATION_SIZE
-                                              : OBSERVATION_SIZE;
-    std::cout << "[ArtiH1] observation: "
-              << (olaf_obs_ ? "olaf (walk 80 / stand 79)"
-                  : action_history_obs_ ? "velocity_history (81)" : velocity_obs_ ? "velocity (45)" : "amp (116)")
-              << std::endl;
+    olaf_obs_ = true;
+    observation_size_ = OLAF_WALK_OBSERVATION_SIZE;   // log width; standing pads one column
+    std::cout << "[ArtiH1] observation: olaf (walk 80 / stand 79)" << std::endl;
     if (olaf_obs_) {
         const YAML::Node olaf = YAML::LoadFile(config_file)["olaf"];
         if (!olaf) throw std::runtime_error("[ArtiH1::ArtiH1] policy.observation olaf needs an 'olaf' section.");
@@ -223,24 +182,11 @@ void robot::ArtiH1::construct(const std::string& config_file, const std::string&
                   << olaf_rate_limit_ << " rad/s, low-pass walk " << olaf_lowpass_hz_ << " Hz / stand "
                   << olaf_stand_lowpass_hz_ << " Hz (servo thread)" << std::endl;
     }
-    if (policy["target_rate_limit"]) target_rate_limit_ = policy["target_rate_limit"].as<double>();
-    if (policy["target_lowpass_alpha"]) target_lowpass_alpha_ = policy["target_lowpass_alpha"].as<double>();
-    if (!(target_lowpass_alpha_ > 0.0 && target_lowpass_alpha_ <= 1.0)) {
-        throw std::runtime_error("[ArtiH1::ArtiH1] robot.yaml policy.target_lowpass_alpha must be in (0, 1].");
-    }
-    std::cout << "[ArtiH1] joint target low-pass alpha: " << target_lowpass_alpha_
-              << (target_lowpass_alpha_ < 1.0 ? "" : " (off)") << std::endl;
-    std::cout << "[ArtiH1] joint target rate limit: "
-              << (target_rate_limit_ > 0.0 ? std::to_string(target_rate_limit_) + " rad/s" : std::string("off"))
-              << std::endl;
     // Walking PD gains: motor.yaml 'kp' / 'kd' per motor (driver units, the real robot gains).
     for (std::size_t i = 0; i < NUM_JOINTS && motor_io_; ++i) {
         policy_kp_[i] = motor_io_->gains(static_cast<uint8_t>(i)).kp;
         policy_kd_[i] = motor_io_->gains(static_cast<uint8_t>(i)).kd;
     }
-    command_scale_ = read_array<3>(policy, "command_scale");
-    command_max_ = read_array<3>(policy, "command_max");
-    gait_phase_rate_ = policy["gait_phase_rate"].as<double>();
     control_dt_ = policy["control_dt"].as<double>();
     if (policy["initial_gait_phase"]) initial_gait_phase_ = policy["initial_gait_phase"].as<double>();
     if (policy["max_tilt"]) max_tilt_ = policy["max_tilt"].as<double>();
@@ -251,44 +197,23 @@ void robot::ArtiH1::construct(const std::string& config_file, const std::string&
     if (policy["imu_stale_time"]) imu_stale_time_ = policy["imu_stale_time"].as<double>();
     if (policy["fault_settle_time"]) fault_settle_time_ = policy["fault_settle_time"].as<double>();
     if (policy["joy_loss_hold"]) joy_loss_hold_ = policy["joy_loss_hold"].as<bool>();
-    if (policy["gait_rest_phases"]) gait_rest_phases_ = policy["gait_rest_phases"].as<std::vector<double>>();
-    if (policy["stand_command_threshold"]) stand_command_threshold_ = policy["stand_command_threshold"].as<double>();
     if (policy["stick_deadzone"]) stick_deadzone_ = policy["stick_deadzone"].as<double>();
 
-    // ESP32 safety link: --safety-link, else robot.yaml safety_link_config_file (optional). Not used by --no-homing:
+    // ESP32 safety link from the caller (the safety_link node); none = no safety link. Not used in the IMU test:
     // nothing that can power the motors is opened there.
-    safety_config_file_ = safety_link_file;
-    if (external_safety) {
-        // the caller's link (ROS 2: the safety_link node); none = no safety link
-        if (!sensors_only && safety_io) {
-            safety_link_ = std::move(safety_io);
-            const auto& cfg = safety_link_->config();
-            safety_rearm_combo_.set_hold_ms(cfg.rearm_hold_ms);
-            safety_tof_cal_combo_.set_hold_ms(cfg.tof_cal_hold_ms);
-            std::cout << "[ArtiH1] ESP32 safety link: " << cfg.device << " (safety_link node)" << std::endl;
-        } else if (!sensors_only) {
-            std::cout << "[ArtiH1] no ESP32 safety link (no safety_link node configured)." << std::endl;
-        }
-    } else {
-        if (safety_config_file_.empty()) {
-            const YAML::Node safety_file = YAML::LoadFile(config_file)["safety_link_config_file"];
-            if (safety_file) safety_config_file_ = safety_file.as<std::string>();
-        }
-        if (!sensors_only && !safety_config_file_.empty()) {
-            const auto cfg = safety::load_safety_link_config(safety_config_file_);
-            safety_link_ = std::make_unique<safety::SafetyLink>(cfg);
-            safety_rearm_combo_.set_hold_ms(cfg.rearm_hold_ms);
-            safety_tof_cal_combo_.set_hold_ms(cfg.tof_cal_hold_ms);
-            std::cout << "[ArtiH1] ESP32 safety link: " << cfg.device << " (" << safety_config_file_ << ")" << std::endl;
-        } else if (!sensors_only) {
-            std::cout << "[ArtiH1] no ESP32 safety link configured (--safety-link or robot.yaml safety_link_config_file)."
-                      << std::endl;
-        }
+    if (!sensors_only && safety_io) {
+        safety_link_ = std::move(safety_io);
+        const auto& cfg = safety_link_->config();
+        safety_rearm_combo_.set_hold_ms(cfg.rearm_hold_ms);
+        safety_tof_cal_combo_.set_hold_ms(cfg.tof_cal_hold_ms);
+        std::cout << "[ArtiH1] ESP32 safety link: " << cfg.device << " (safety_link node)" << std::endl;
+    } else if (!sensors_only) {
+        std::cout << "[ArtiH1] no ESP32 safety link (no safety_link node configured)." << std::endl;
     }
 
     const YAML::Node log_file = YAML::LoadFile(config_file)["log_file"];
     if (sensors_only && log_file && !log_file.as<std::string>().empty()) {
-        // IMU test: <log_file>_imu_YYYYmmdd_HHMMSS.csv, one column group per IMU in robot.yaml 'sensors'
+        // IMU test: <log_file>_imu_YYYYmmdd_HHMMSS.csv, one column group per IMU in the robot yaml 'sensors'
         char stamp[32];
         const std::time_t now = std::time(nullptr);
         std::strftime(stamp, sizeof(stamp), "_imu_%Y%m%d_%H%M%S.csv", std::localtime(&now));
@@ -307,8 +232,8 @@ void robot::ArtiH1::construct(const std::string& config_file, const std::string&
             std::cout << "[ArtiH1] IMU test log: " << path << std::endl;
         }
     } else if (log_file && !log_file.as<std::string>().empty()) {
-        // <log_file>_YYYYmmdd_HHMMSS.csv, so runs never overwrite each other; a model picked on the command line
-        // (--ppo / --model) adds its file name: <log_file>_<model>_YYYYmmdd_HHMMSS.csv
+        // <log_file>_YYYYmmdd_HHMMSS.csv, so runs never overwrite each other; a model picked with the model_file
+        // parameter adds its file name: <log_file>_<model>_YYYYmmdd_HHMMSS.csv
         std::string prefix = log_file.as<std::string>();
         if (model_override) {
             std::string stem = model_file_.substr(model_file_.find_last_of('/') + 1);
@@ -446,50 +371,6 @@ void robot::ArtiH1::print_observation() const {
         std::fflush(stdout);
         return;
     }
-    if (velocity_obs_) {
-        if (o.size() != observation_size_) return;
-        const std::size_t c = o.size() - 3;   // command index
-        // [3:6] = gravity direction in the pelvis frame: (0, 0, -1) when level
-        const double roll = std::atan2(o[4], -o[5]) * DEG;    // + = right side down
-        const double pitch = std::atan2(-o[3], -o[5]) * DEG;  // + = nose down
-        std::printf("\n[observe] pelvis roll %+6.2f deg  pitch %+6.2f deg  | gravity (%+.3f %+.3f %+.3f)  gyro (%+.3f %+.3f %+.3f) rad/s\n",
-                    roll, pitch, o[3], o[4], o[5], o[0], o[1], o[2]);
-        std::printf("[observe] joint               pos-default(deg)  vel(rad/s)  prev action\n");
-        for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
-            std::printf("[observe]   %-18s %+8.2f          %+7.3f     %+.3f\n", kPolicyJointNames[i], o[6 + i] * DEG,
-                        o[18 + i], o[30 + i]);
-        }
-        std::printf("[observe] command (%+.4f %+.4f %+.4f)\n", o[c], o[c + 1], o[c + 2]);
-        std::fflush(stdout);
-        return;
-    }
-    if (o.size() != OBSERVATION_SIZE) return;
-    // [0:6] = heading-frame root x axis (tan) and z axis (norm): body z in the heading frame gives roll / pitch
-    const double roll = std::atan2(-o[4], o[5]) * DEG;   // + = right side down (x forward, y left, z up)
-    const double pitch = std::atan2(o[3], o[5]) * DEG;   // + = nose down
-    std::printf("\n[observe] root roll %+6.2f deg  pitch %+6.2f deg  | tan (%+.3f %+.3f %+.3f) norm (%+.3f %+.3f %+.3f)\n",
-                roll, pitch, o[0], o[1], o[2], o[3], o[4], o[5]);
-    std::printf("[observe] ang vel heading frame (rad/s)  x %+6.3f  y %+6.3f  z %+6.3f\n", o[6], o[7], o[8]);
-    std::printf("[observe] joint               motor(deg)  |angle| from obs tan-norm(deg)  tan (x y z)              norm (x y z)              vel(rad/s)  prev action\n");
-    for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
-        // joint rotation R: tan = R e_x, norm = R e_z, R e_y = norm x tan; |angle| = acos((trace - 1) / 2) must equal
-        // |motor angle| (a mismatch means the observation joint order / mapping is wrong)
-        const double* r = &o[9 + 6 * i];
-        const double y_y = r[5] * r[0] - r[3] * r[2];   // (norm x tan).y
-        const double trace = r[0] + y_y + r[5];
-        const double angle = std::acos(std::clamp((trace - 1.0) / 2.0, -1.0, 1.0));
-        const auto motor_index = joint_id_to_motor_index_.at(kinematics_->joint_id(kPolicyJointNames[i]));
-        const double motor = last_motor_status_[motor_index].position;
-        std::printf("[observe]   %-18s %+8.2f      %7.2f                      (%+.3f %+.3f %+.3f)  (%+.3f %+.3f %+.3f)  %+7.3f     %+.3f\n",
-                    kPolicyJointNames[i], motor * DEG, angle * DEG, r[0], r[1], r[2], r[3], r[4], r[5], o[81 + i],
-                    o[99 + i]);
-    }
-    std::printf("[observe] toes (heading frame, mm)  left (%+6.1f %+6.1f %+6.1f)  right (%+6.1f %+6.1f %+6.1f)\n",
-                o[93] * 1000, o[94] * 1000, o[95] * 1000, o[96] * 1000, o[97] * 1000, o[98] * 1000);
-    std::printf("[observe] phase sin %+.3f cos %+.3f | command (%+.4f %+.4f %+.4f) | imu q (%+.3f %+.3f %+.3f %+.3f)\n",
-                o[111], o[112], o[113], o[114], o[115], last_imu_orientation_[0], last_imu_orientation_[1],
-                last_imu_orientation_[2], last_imu_orientation_[3]);
-    std::fflush(stdout);
 }
 
 void robot::ArtiH1::set_no_torque() {
@@ -501,7 +382,7 @@ void robot::ArtiH1::set_no_torque() {
     motor_io_->write(motor_command_);
     no_torque_ = true;
     limp_stats_init_ = false;
-    std::cout << "[ArtiH1] --no-torque: all leg motors kp 0 (damping only). Put the robot on the jig with every joint at"
+    std::cout << "[ArtiH1] no_torque: all leg motors kp 0 (damping only). Put the robot on the jig with every joint at"
                  " its zero; copy the suggested homing_offset into motor.yaml once the numbers are steady." << std::endl;
 }
 
@@ -546,7 +427,7 @@ void robot::ArtiH1::write_log_row() {
     std::fprintf(log_file_, "%.4f,%.5f", t, gait_phase_);
     for (const double v : observation_) std::fprintf(log_file_, ",%.7g", v);   // full precision: replayed through ONNX
     for (std::size_t i = observation_.size(); i < observation_size_; ++i) std::fprintf(log_file_, ",nan");
-    // --observe mode has no policy output: q_des / action columns are nan there
+    // observe mode has no policy output: q_des / action columns are nan there
     const bool policy_ran = action_.size() == NUM_JOINTS;
     for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
         if (policy_ran) std::fprintf(log_file_, ",%.7g", action_[i]); else std::fprintf(log_file_, ",nan");
@@ -879,7 +760,7 @@ Eigen::Quaterniond robot::ArtiH1::update_attitude(const sensor_interface::imu_da
 }
 
 void robot::ArtiH1::observation() {
-    // once per main-loop tick (control loop and --observe): safety heartbeat, ESP_STATUS reactions, pad combos
+    // once per main-loop tick (control loop and observe): safety heartbeat, ESP_STATUS reactions, pad combos
     safety_service();
 
     observation_.clear();
@@ -954,22 +835,12 @@ void robot::ArtiH1::observation() {
 
     const Eigen::Matrix3d true_heading_R_root = heading_R_world * world_R_root;
     true_tilt_cos_ = true_heading_R_root(2, 2);
-    if (blind_imu_ && !blind_latched_) {
-        blind_heading_R_root_ = true_heading_R_root;
-        blind_latched_ = true;
-    }
-    const Eigen::Matrix3d& heading_R_root = blind_imu_ ? blind_heading_R_root_ : true_heading_R_root;
 
     const Eigen::Vector3d angular_velocity_imu(
         imu_data.angular_velocity[0] - imu_gyro_bias_[0],
         imu_data.angular_velocity[1] - imu_gyro_bias_[1],
         imu_data.angular_velocity[2] - imu_gyro_bias_[2]
     );
-
-    const Eigen::Vector3d angular_velocity_world = world_R_imu * angular_velocity_imu;
-
-    const Eigen::Vector3d angular_velocity_heading =
-        blind_imu_ ? Eigen::Vector3d(Eigen::Vector3d::Zero()) : Eigen::Vector3d(heading_R_world * angular_velocity_world);
 
     if (olaf_obs_) {
         // InEKF inputs in the pelvis axes at the IMU (the sim IMU: pelvis orientation, ARTI_H1_IMU_OFFSET_FROM_PELVIS):
@@ -1132,89 +1003,6 @@ void robot::ArtiH1::observation() {
         gait_phase_ = olaf_walking_ ? olaf_phase_ : 0.0;   // logged in the 'phase' column
         return;
     }
-
-    if (velocity_obs_) {
-        // ArtiH1VelocityEnv: the sim IMU sits on the pelvis with identity orientation, so its gyro and gravity are in
-        // the pelvis frame (root_R_imu maps the real sensor axes onto it).
-        const Eigen::Vector3d gyro_root =
-            blind_imu_ ? Eigen::Vector3d(Eigen::Vector3d::Zero()) : Eigen::Vector3d(root_R_imu * angular_velocity_imu);
-        // gravity direction in the pelvis frame; heading_R_root has the same tilt as world_R_root (heading is about z)
-        const Eigen::Vector3d gravity_root = heading_R_root.transpose() * Eigen::Vector3d(0.0, 0.0, -1.0);
-        append_vector(gyro_root, observation_);                       // [0:3]
-        append_vector(gravity_root, observation_);                    // [3:6]
-        for (std::size_t i = 0; i < NUM_JOINTS; ++i) {                // [6:18] joint pos - default pose, policy order
-            const auto joint_id = kinematics_->joint_id(kPolicyJointNames[i]);
-            observation_.push_back(motor_status[joint_id_to_motor_index_.at(joint_id)].position - default_pose_[i]);
-        }
-        for (const char* name : kPolicyJointNames) {                  // [18:30] joint velocities
-            const auto joint_id = kinematics_->joint_id(name);
-            observation_.push_back(motor_status[joint_id_to_motor_index_.at(joint_id)].velocity);
-        }
-        for (const double action : previous_actions_) observation_.push_back(action);   // [30:42] a(t)
-        if (action_history_obs_) {
-            for (const double action : previous_actions2_) observation_.push_back(action);   // [42:54] a(t-1)
-            for (const double action : previous_actions3_) observation_.push_back(action);   // [54:66] a(t-2)
-            for (std::size_t i = 0; i < NUM_JOINTS; ++i) {                                // [66:78] target - default
-                observation_.push_back(q_target_[i] - default_pose_[i]);
-            }
-        }
-        joy_interface::joy_data_t joy_data{};
-        joy_io_->read(joy_data);
-        const auto dead = [this](double v) { return std::abs(v) < stick_deadzone_ ? 0.0 : v; };
-        command_ = {dead(joy_data.stick_ly) * command_max_[0], -dead(joy_data.stick_lx) * command_max_[1],
-                    -dead(joy_data.stick_rx) * command_max_[2]};
-        for (std::size_t i = 0; i < 3; ++i) observation_.push_back(command_[i] * command_scale_[i]);   // last 3
-        return;
-    }
-
-    // heading rotation [0:6]
-    append_rotation(heading_R_root, observation_);
-
-    // body angular velocity in heading frame [6:9]
-    append_vector(angular_velocity_heading, observation_);
-
-    // joint rotations [9:81], policy order
-    for (const char* name : kPolicyJointNames) {
-        const auto joint_id = kinematics_->joint_id(name);
-        append_rotation(kinematics_->joint_local_rotation(joint_id), observation_);
-    }
-
-    // joint velocities [81:93], policy order
-    for (const char* name : kPolicyJointNames) {
-        const auto joint_id = kinematics_->joint_id(name);
-        observation_.push_back(motor_status[joint_id_to_motor_index_.at(joint_id)].velocity);
-    }
-
-    // foot positions [93:99]
-    for (std::size_t i = 0; i < foot_frame_ids_.size(); ++i) {
-        const auto foot_frame_id = foot_frame_ids_[i];
-        const auto foot_toe_offset = foot_toe_offsets_[i];
-
-        const Eigen::Vector3d toe_position = 
-            kinematics_->frame_position(foot_frame_id) +
-            kinematics_->frame_rotation(foot_frame_id) * foot_toe_offset;
-
-        append_vector(heading_R_root * toe_position, observation_);
-    }
-
-    // previous actions [99:111], policy order (raw ONNX "actions", already clamped to [-1, 1])
-    for (const double action : previous_actions_) {
-        observation_.push_back(action);
-    }
-
-    // gait clock [111:113]
-    observation_.push_back(std::sin(2.0 * PI * gait_phase_));
-    observation_.push_back(std::cos(2.0 * PI * gait_phase_));
-
-    // read joy data
-    joy_interface::joy_data_t joy_data{};
-    joy_io_->read(joy_data);
-
-    // command [113:116] = command * command_scale, full stick = the training command range
-    const auto dead = [this](double v) { return std::abs(v) < stick_deadzone_ ? 0.0 : v; };
-    command_ = {dead(joy_data.stick_ly) * command_max_[0], -dead(joy_data.stick_lx) * command_max_[1],
-                -dead(joy_data.stick_rx) * command_max_[2]};
-    for (std::size_t i = 0; i < 3; ++i) observation_.push_back(command_[i] * command_scale_[i]);
 }
 
 void robot::ArtiH1::safe_stop(const std::string& reason) {
@@ -1280,7 +1068,7 @@ void robot::ArtiH1::control() {
         if (log_file_ != nullptr) write_log_row();
         return;
     }
-    // real cos(tilt) of the pelvis (= observation_[5] unless --blind-imu); a fallen robot is only damped
+    // real cos(tilt) of the pelvis; a fallen robot is only damped
     if (!observation_.empty() && true_tilt_cos_ < std::cos(max_tilt_)) {
         safe_stop("Pelvis tilt " + std::to_string(std::acos(std::clamp(true_tilt_cos_, -1.0, 1.0)) * 180.0 / PI) +
                   " deg > max_tilt: fallen, joints damped.");
@@ -1332,46 +1120,6 @@ void robot::ArtiH1::control() {
             olaf_advance();   // ArtiH1OlafEnv._pre_physics_step: phase, path frame, standing g follow
             return;
         }
-        // ArtiH1VelocityEnv._pre_physics_step: low-pass and slew limit against the previous target, then remember it.
-        for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
-            if (target_lowpass_alpha_ < 1.0) action_[i] = q_target_[i] + target_lowpass_alpha_ * (action_[i] - q_target_[i]);
-            if (target_rate_limit_ > 0.0) {
-                const double dq = target_rate_limit_ * control_dt_;
-                action_[i] = std::clamp(action_[i], q_target_[i] - dq, q_target_[i] + dq);
-            }
-            q_target_[i] = action_[i];
-        }
-        for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
-            const auto joint_id = kinematics_->joint_id(kPolicyJointNames[i]);
-            const auto motor_index = joint_id_to_motor_index_.at(joint_id);
-            motor_command_[motor_index].position = action_[i];
-            motor_command_[motor_index].kp = policy_kp_[motor_index];
-            motor_command_[motor_index].kd = policy_kd_[motor_index];
-        }
-
-        const auto& actions = active->policy_actions();
-        if (actions.size() != NUM_JOINTS) {
-            throw std::runtime_error("[ArtiH1::control] The ONNX model has no 'actions' output (needs pt_to_onnx.py export).");
-        }
-        previous_actions3_ = previous_actions2_;
-        previous_actions2_ = previous_actions_;
-        std::copy(actions.begin(), actions.end(), previous_actions_.begin());
-
-        if (log_file_ != nullptr) write_log_row();
-
-        // the env advances the clock once per control step (ArtiH1AmpEnv._pre_physics_step)
-        // the env advances the clock the same way (ArtiH1AmpEnv._advance_gait_phase)
-        const double step = control_dt_ * gait_phase_rate_;
-        double next = std::fmod(gait_phase_ + step, 1.0);
-        const bool standing = std::max({std::abs(command_[0]), std::abs(command_[1]), std::abs(command_[2])})
-                              <= stand_command_threshold_;
-        if (standing) {
-            for (const double rest : gait_rest_phases_) {
-                const double ahead = std::fmod(rest - gait_phase_ + 1.0, 1.0);
-                if (ahead < step || ahead > 1.0 - 1e-6) next = rest;
-            }
-        }
-        gait_phase_ = next;
     }
     motor_io_->write(motor_command_);
 }
