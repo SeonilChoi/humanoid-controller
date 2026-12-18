@@ -3,7 +3,6 @@
 This repository runs the Olaf-style (arXiv 2512.16705) **walking and standing policies** on the real ARTI-H1 robot.
 The policies are trained in `/opt/isaac/projects/humanoid_sim` (successor of `arti_h1_olaf`). Read that project's
 `CLAUDE.md` for the training history, real2sim and the evaluation criteria. This file covers the controller side.
-A Korean version is in `CLAUDE_ko.md`; keep the two in sync.
 
 ## 1. Principles
 
