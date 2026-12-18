@@ -1,6 +1,6 @@
 # ESP32-S3 safety board link (host side: hardware/safety). Used with
 #   ros2 launch humanoid_controller arti_h1.launch.py safety_link:=../config/robot/ARTI-H1/safety_link.yaml
-# Protocol: hardware/safety/include/safety/proto/frame.h (copy of the firmware's; PROTO_MAJOR must match).
+# Protocol: humanoid-interfaces safety_frame/frame.h (one copy, shared with the firmware; PROTO_MAJOR must match).
 # The ESP32's own heartbeat timeout (hb_timeout_ms, 100 ms) is set in the firmware, not here.
 device: /dev/esp32_safety      # udev symlink, requirements/udev-rules.sh
 baud: 460800                   # 8N1 raw
