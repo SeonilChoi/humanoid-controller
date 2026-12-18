@@ -8,9 +8,7 @@
 
 #include <yaml-cpp/yaml.h>
 
-#include "motor/motor_manager.hpp"
-#include "sensor/sensor_manager.hpp"
-#include "joy/joy_handler.hpp"
+#include "robot/core/robot_io.hpp"
 
 #include "motor/core/motor_interface.hpp"
 #include "robot/core/kinematics.hpp"
@@ -38,41 +36,61 @@ struct foot_config_t {
 
 class Robot {
 public:
-    // sensors_only (main.cpp --no-homing): open the sensors only; the motor ports and the joystick are never opened.
+    // Hardware in this process (plain executables): the managers named in robot.yaml.
+    // sensors_only: open the sensors only; the motor ports and the joystick are never opened.
     explicit Robot(const std::string& config_file, bool sensors_only = false)
     : config_file_(config_file), sensors_only_(sensors_only) {
         load(config_file);
 
         if (!sensors_only_) {
-            motor_manager_ = std::make_unique<motor_manager::MotorManager>(motor_manager_config_file_);
+            motor_io_ = std::make_unique<robot_io::DirectMotorIO>(motor_manager_config_file_);
         }
 
-        sensor_manager_ = std::make_unique<sensor_manager::SensorManager>(sensor_manager_config_file_);
+        imu_io_ = std::make_unique<robot_io::DirectImuIO>(sensor_manager_config_file_);
 
         if (!sensors_only_) {
-            joy_handler_ = std::make_unique<joy_handler::JoyHandler>(joy_handler_config_file_);
+            joy_io_ = std::make_unique<robot_io::DirectJoyIO>(joy_handler_config_file_);
+        }
+
+        kinematics_ = std::make_unique<kinematics::Kinematics>(urdf_file_);
+    }
+
+    // Hardware behind other components (ROS 2 hardware nodes, ros2/): the caller supplies the IO. The manager config
+    // files named in robot.yaml are not opened here. No motors in 'io' = sensors only.
+    Robot(const std::string& config_file, robot_io::RobotIO io)
+    : config_file_(config_file), sensors_only_(io.motors == nullptr) {
+        load(config_file);
+
+        motor_io_ = std::move(io.motors);
+
+        imu_io_ = std::move(io.imus);
+
+        joy_io_ = std::move(io.joy);
+
+        if (!imu_io_) {
+            throw std::runtime_error("[Robot::Robot] No IMU IO.");
         }
 
         kinematics_ = std::make_unique<kinematics::Kinematics>(urdf_file_);
     }
 
     virtual ~Robot() {
-        controller_->shutdown();
+        if (controller_) controller_->shutdown();
     }
 
     void start() {
-        if (motor_manager_) motor_manager_->start();
-        sensor_manager_->start();
-        if (joy_handler_) joy_handler_->start();
-    } 
-
-    void stop() {
-        if (motor_manager_) motor_manager_->stop();
-        sensor_manager_->stop();
-        if (joy_handler_) joy_handler_->stop();
+        if (motor_io_) motor_io_->start();
+        imu_io_->start();
+        if (joy_io_) joy_io_->start();
     }
 
-    bool motors_running() const { return motor_manager_ && motor_manager_->is_running(); }
+    void stop() {
+        if (motor_io_) motor_io_->stop();
+        imu_io_->stop();
+        if (joy_io_) joy_io_->stop();
+    }
+
+    bool motors_running() const { return motor_io_ && motor_io_->is_running(); }
 
     bool sensors_only() const { return sensors_only_; }
 
@@ -151,11 +169,11 @@ protected:
         }
     }
 
-    std::unique_ptr<motor_manager::MotorManager> motor_manager_;
+    std::unique_ptr<robot_io::MotorIO> motor_io_;   // null when sensors only
 
-    std::unique_ptr<sensor_manager::SensorManager> sensor_manager_;
+    std::unique_ptr<robot_io::ImuIO> imu_io_;
 
-    std::unique_ptr<joy_handler::JoyHandler> joy_handler_;
+    std::unique_ptr<robot_io::JoyIO> joy_io_;       // null when sensors only
 
     std::unique_ptr<kinematics::Kinematics> kinematics_;
 

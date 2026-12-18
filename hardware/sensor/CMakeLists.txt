@@ -1,7 +1,9 @@
 find_package(yaml-cpp REQUIRED)
 
+# -fPIC: the static Xsens libraries end up in the ROS 2 component libraries (shared). The Makefiles append to these
+# variables. A tree built before this change needs one "make clean" in lib/xspublic.
 add_custom_target(xspublic_build
-    COMMAND make
+    COMMAND ${CMAKE_COMMAND} -E env "CFLAGS=-fPIC" "CXXFLAGS=-fPIC" make
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/lib/xspublic
 )
 

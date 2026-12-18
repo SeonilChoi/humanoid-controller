@@ -1,0 +1,6 @@
+# Gyro bias estimation of IMU 'index' (sensor.yaml) while the robot is held still for 'seconds'.
+uint8 index
+uint16 seconds
+---
+bool success
+string message

@@ -1,0 +1,6 @@
+# motor.yaml values a controller needs: homing settings and PD gains, index = motor id - 1.
+---
+uint8 number_of_motors
+MotorHoming[] homing
+float64[] kp
+float64[] kd

@@ -221,9 +221,9 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
               << (target_rate_limit_ > 0.0 ? std::to_string(target_rate_limit_) + " rad/s" : std::string("off"))
               << std::endl;
     // Walking PD gains: motor.yaml 'kp' / 'kd' per motor (driver units, the real robot gains).
-    for (std::size_t i = 0; i < NUM_JOINTS && motor_manager_; ++i) {
-        policy_kp_[i] = motor_manager_->gains(static_cast<uint8_t>(i)).kp;
-        policy_kd_[i] = motor_manager_->gains(static_cast<uint8_t>(i)).kd;
+    for (std::size_t i = 0; i < NUM_JOINTS && motor_io_; ++i) {
+        policy_kp_[i] = motor_io_->gains(static_cast<uint8_t>(i)).kp;
+        policy_kd_[i] = motor_io_->gains(static_cast<uint8_t>(i)).kd;
     }
     command_scale_ = read_array<3>(policy, "command_scale");
     command_max_ = read_array<3>(policy, "command_max");
@@ -359,8 +359,8 @@ void robot::ArtiH1::imu_test_step() {
 
     for (std::size_t i = 0; i < sensors_.size(); ++i) {
         imu_test_data_[i] = sensor_interface::imu_data_t{};
-        if (sensor_manager_->is<sensor_interface::Imu>(sensors_[i].index)) {
-            sensor_manager_->sensor<sensor_interface::Imu>(sensors_[i].index).read(imu_test_data_[i]);
+        if (imu_io_->has_imu(sensors_[i].index)) {
+            imu_io_->read(sensors_[i].index, imu_test_data_[i]);
         }
     }
 
@@ -472,7 +472,7 @@ void robot::ArtiH1::set_no_torque() {
         motor_command_[motor_index].kp = 0.0;
         motor_command_[motor_index].kd = policy_kd_[motor_index];
     }
-    motor_manager_->write(motor_command_);
+    motor_io_->write(motor_command_);
     no_torque_ = true;
     limp_stats_init_ = false;
     std::cout << "[ArtiH1] --no-torque: all leg motors kp 0 (damping only). Put the robot on the jig with every joint at"
@@ -500,7 +500,7 @@ void robot::ArtiH1::print_limp_report() const {
     for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
         const double q = limp_mean_pos_[i];
         const auto motor_index = joint_id_to_motor_index_.at(kinematics_->joint_id(kPolicyJointNames[i]));
-        const double offset = motor_manager_->homing(motor_index).offset;
+        const double offset = motor_io_->homing(motor_index).offset;
         std::printf("[no-torque]   %-18s %+8.2f      %2d        %+.4f -> %+.4f", kPolicyJointNames[i], q * DEG,
                     static_cast<int>(motor_index) + 1, offset, offset - q);
         if (i % 2 == 1) std::printf("   | %+8.2f", (q - limp_mean_pos_[i - 1]) * DEG);
@@ -561,7 +561,7 @@ void robot::ArtiH1::initialize() {
     for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
         motor_command_[i] = motor_interface::motor_command_t{};
     }
-    motor_manager_->write(motor_command_);
+    motor_io_->write(motor_command_);
     safety_sleep(std::chrono::milliseconds(100));   // keeps the safety heartbeat alive
 
     for (const auto& motor : motors_) {
@@ -571,7 +571,7 @@ void robot::ArtiH1::initialize() {
     // homed motors hold 0.0 with weak gains (homing_hold_kp / homing_hold_kd); now move to the policy's default
     // pose with the policy gains, so the first q_des does not jump.
     motor_interface::motor_state_t motor_status[NUM_JOINTS]{};
-    motor_manager_->read(motor_status);
+    motor_io_->read(motor_status);
     std::array<double, NUM_JOINTS> start{};
     std::array<double, NUM_JOINTS> goal{};
     for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
@@ -590,7 +590,7 @@ void robot::ArtiH1::initialize() {
             motor_command_[i].kp = policy_kp_[i];
             motor_command_[i].kd = policy_kd_[i];
         }
-        motor_manager_->write(motor_command_);
+        motor_io_->write(motor_command_);
         if (alpha >= 1.0) break;
         next_wakeup += HOMING_PERIOD;
         std::this_thread::sleep_until(next_wakeup);
@@ -602,8 +602,7 @@ void robot::ArtiH1::initialize() {
     // (training randomizes +-0.57 deg/s). Hold the default pose still: average the gyro bias (subtracted in
     // observation()), then wait until the IMU attitude agrees with the accelerometer before the policy starts.
     if (imu_still_time_ > 0.0) {
-        auto& imu = sensor_manager_->sensor<sensor_interface::Imu>(imu_sensor_index_);
-        imu.no_rotation_update(static_cast<uint16_t>(std::lround(imu_still_time_)));
+        imu_io_->no_rotation_update(imu_sensor_index_, static_cast<uint16_t>(std::lround(imu_still_time_)));
         std::cout << "[ArtiH1::initialize] IMU calibration: keep the robot still ..." << std::endl;
 
         const auto tilt = [](const sensor_interface::imu_data_t& d, double& qr, double& qp, double& ar, double& ap) {
@@ -629,7 +628,7 @@ void robot::ArtiH1::initialize() {
             safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
             const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
             sensor_interface::imu_data_t d{};
-            imu.read(d);
+            imu_io_->read(imu_sensor_index_, d);
             if (t < imu_still_time_) {
                 for (std::size_t i = 0; i < 3; ++i) gyro_sum[i] += d.angular_velocity[i];
                 ++gyro_count;
@@ -679,18 +678,18 @@ void robot::ArtiH1::initialize() {
 }
 
 void robot::ArtiH1::home(uint8_t index) {
-    const auto& homing = motor_manager_->homing(index);
+    const auto& homing = motor_io_->homing(index);
     const double dt = std::chrono::duration<double>(HOMING_PERIOD).count();
 
     motor_interface::motor_state_t motor_status[NUM_JOINTS]{};
-    motor_manager_->read(motor_status);
+    motor_io_->read(motor_status);
 
     // only the homing motor is driven, already homed motors hold 0.0, the rest stay passive
     double target = motor_status[index].position;
     motor_command_[index].position = target;
     motor_command_[index].kp = homing.kp;
     motor_command_[index].kd = homing.kd;
-    motor_manager_->write(motor_command_);
+    motor_io_->write(motor_command_);
 
     double velocity = 0.0;
     int stall_count = 0;
@@ -704,18 +703,18 @@ void robot::ArtiH1::home(uint8_t index) {
         std::this_thread::sleep_until(next_wakeup);
         safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
         // homing must not run on stale states (a frozen reading looks like a stall and sets a wrong zero)
-        if (!motor_manager_->is_running() || motor_manager_->comm_fault()) {
+        if (!motor_io_->is_running() || motor_io_->comm_fault()) {
             throw std::runtime_error("[ArtiH1::home] Motor communication stopped on motor index " + std::to_string(index) + ".");
         }
 
         const auto elapsed = std::chrono::steady_clock::now() - start;
         if (elapsed > HOMING_TIMEOUT) {
             motor_command_[index] = motor_interface::motor_command_t{};
-            motor_manager_->write(motor_command_);
+            motor_io_->write(motor_command_);
             throw std::runtime_error("[ArtiH1::home] Timeout on motor index " + std::to_string(index) + ".");
         }
 
-        motor_manager_->read(motor_status);
+        motor_io_->read(motor_status);
         const double position = motor_status[index].position;
 
         // move the target slowly, but never more than HOMING_MAX_LEAD ahead of the motor,
@@ -725,7 +724,7 @@ void robot::ArtiH1::home(uint8_t index) {
             target = position + homing.direction * HOMING_MAX_LEAD;
         }
         motor_command_[index].position = target;
-        motor_manager_->write(motor_command_);
+        motor_io_->write(motor_command_);
 
         // stalled against the stopper: pushing in the homing direction but not moving
         velocity += HOMING_VELOCITY_FILTER * (motor_status[index].velocity - velocity);
@@ -751,21 +750,21 @@ void robot::ArtiH1::home(uint8_t index) {
     // damping only while the offset changes: a position hold would jump when the position frame shifts
     motor_command_[index] = motor_interface::motor_command_t{};
     motor_command_[index].kd = homing.hold_kd;
-    motor_manager_->write(motor_command_);
+    motor_io_->write(motor_command_);
 
-    motor_manager_->set_homing_offset(index);
+    motor_io_->set_homing_offset(index);
     safety_sleep(std::chrono::milliseconds(100));
 
     std::cout << "[ArtiH1::home] Motor index " << static_cast<int>(index) << " homed." << std::endl;
 
     // move from the stopper (homing offset) to 0.0
-    motor_manager_->read(motor_status);
+    motor_io_->read(motor_status);
     target = motor_status[index].position;
 
     motor_command_[index].position = target;
     motor_command_[index].kp = homing.zero_kp;
     motor_command_[index].kd = homing.zero_kd;
-    motor_manager_->write(motor_command_);
+    motor_io_->write(motor_command_);
 
     const double step = homing.velocity * dt;
     next_wakeup = std::chrono::steady_clock::now();
@@ -775,13 +774,13 @@ void robot::ArtiH1::home(uint8_t index) {
         std::this_thread::sleep_until(next_wakeup);
         safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
         // homing must not run on stale states (a frozen reading looks like a stall and sets a wrong zero)
-        if (!motor_manager_->is_running() || motor_manager_->comm_fault()) {
+        if (!motor_io_->is_running() || motor_io_->comm_fault()) {
             throw std::runtime_error("[ArtiH1::home] Motor communication stopped on motor index " + std::to_string(index) + ".");
         }
 
         target = std::abs(target) <= step ? 0.0 : target - std::copysign(step, target);
         motor_command_[index].position = target;
-        motor_manager_->write(motor_command_);
+        motor_io_->write(motor_command_);
     }
 
     // wait until the motor actually reaches 0.0
@@ -791,17 +790,17 @@ void robot::ArtiH1::home(uint8_t index) {
         std::this_thread::sleep_for(HOMING_PERIOD);
         safety_service_or_throw();   // heartbeat; a power loss aborts the start-up
         // homing must not run on stale states (a frozen reading looks like a stall and sets a wrong zero)
-        if (!motor_manager_->is_running() || motor_manager_->comm_fault()) {
+        if (!motor_io_->is_running() || motor_io_->comm_fault()) {
             throw std::runtime_error("[ArtiH1::home] Motor communication stopped on motor index " + std::to_string(index) + ".");
         }
 
-        motor_manager_->read(motor_status);
+        motor_io_->read(motor_status);
 
         if (std::abs(motor_status[index].position) <= HOMING_ZERO_TOLERANCE) break;
 
         if (std::chrono::steady_clock::now() - zero_start > HOMING_ZERO_TIMEOUT) {
             motor_command_[index] = motor_interface::motor_command_t{};
-            motor_manager_->write(motor_command_);
+            motor_io_->write(motor_command_);
             throw std::runtime_error("[ArtiH1::home] Motor index " + std::to_string(index) +
                                      " did not reach zero, position " + std::to_string(motor_status[index].position) + ".");
         }
@@ -814,7 +813,7 @@ void robot::ArtiH1::home(uint8_t index) {
     motor_command_[index].position = 0.0;
     motor_command_[index].kp = homing.hold_kp;
     motor_command_[index].kd = homing.hold_kd;
-    motor_manager_->write(motor_command_);
+    motor_io_->write(motor_command_);
 }
 
 // 10-28 16:05 walking log: in every still window after walking the MTi-3 roll / pitch was 1.5-3.4 deg away from the
@@ -861,7 +860,7 @@ void robot::ArtiH1::observation() {
     observation_.reserve(observation_size_);
 
     motor_interface::motor_state_t motor_status[NUM_JOINTS]{};
-    motor_manager_->read(motor_status);
+    motor_io_->read(motor_status);
     std::copy(motor_status, motor_status + NUM_JOINTS, last_motor_status_);
 
     // update kinematics with current motor positions
@@ -876,7 +875,7 @@ void robot::ArtiH1::observation() {
 
     // read IMU data
     sensor_interface::imu_data_t imu_data{};
-    sensor_manager_->sensor<sensor_interface::Imu>(imu_sensor_index_).read(imu_data);
+    imu_io_->read(imu_sensor_index_, imu_data);
     for (std::size_t i = 0; i < 4; ++i) last_imu_orientation_[i] = imu_data.orientation[i];
     for (std::size_t i = 0; i < 3; ++i) last_imu_angular_velocity_[i] = imu_data.angular_velocity[i];
     for (std::size_t i = 0; i < 3; ++i) last_imu_linear_acceleration_[i] = imu_data.linear_acceleration[i];
@@ -954,7 +953,7 @@ void robot::ArtiH1::observation() {
         const Eigen::Vector3d imu_root = kinematics_->frame_position(imu_frame_id_) + root_R_frame * imu_translation_;
         olaf_estimate(world_R_root, root_R_imu * angular_velocity_imu, root_R_imu * accel_imu, imu_root);
         joy_interface::joy_data_t joy_data{};
-        joy_handler_->read(joy_data);
+        joy_io_->read(joy_data);
         // policy switch on the pad (paper: the Animation Engine switches policies): cross = walk, circle = stand.
         // The WALK policy steps in place at zero stick. A switch resets the action history / servo like the env reset.
         // Safety link: an emergency stop ignores both mode buttons; a ToF protective stop ends walking (STAND at the
@@ -1106,7 +1105,7 @@ void robot::ArtiH1::observation() {
             }
         }
         joy_interface::joy_data_t joy_data{};
-        joy_handler_->read(joy_data);
+        joy_io_->read(joy_data);
         const auto dead = [this](double v) { return std::abs(v) < stick_deadzone_ ? 0.0 : v; };
         command_ = {dead(joy_data.stick_ly) * command_max_[0], -dead(joy_data.stick_lx) * command_max_[1],
                     -dead(joy_data.stick_rx) * command_max_[2]};
@@ -1155,7 +1154,7 @@ void robot::ArtiH1::observation() {
 
     // read joy data
     joy_interface::joy_data_t joy_data{};
-    joy_handler_->read(joy_data);
+    joy_io_->read(joy_data);
 
     // command [113:116] = command * command_scale, full stick = the training command range
     const auto dead = [this](double v) { return std::abs(v) < stick_deadzone_ ? 0.0 : v; };
@@ -1170,8 +1169,8 @@ void robot::ArtiH1::safe_stop(const std::string& reason) {
         motor_command_[i] = motor_interface::motor_command_t{};
         motor_command_[i].kd = policy_kd_[i];
     }
-    if (motor_manager_->is_running()) {
-        motor_manager_->write(motor_command_);
+    if (motor_io_->is_running()) {
+        motor_io_->write(motor_command_);
         std::this_thread::sleep_for(std::chrono::milliseconds(50));   // let every master send the damping command
     }
     if (log_file_ != nullptr) std::fflush(log_file_);
@@ -1181,8 +1180,8 @@ void robot::ArtiH1::safe_stop(const std::string& reason) {
 int robot::ArtiH1::fault_status() const {
     int status = 0;
     if (imu_stale_) status |= FAULT_IMU;
-    if (motor_manager_->comm_fault()) status |= FAULT_MOTOR_COMM;
-    if (!joy_handler_->connected()) status |= FAULT_JOY;
+    if (motor_io_->comm_fault()) status |= FAULT_MOTOR_COMM;
+    if (!joy_io_->connected()) status |= FAULT_JOY;
     return status;
 }
 
@@ -1213,7 +1212,7 @@ void robot::ArtiH1::hold_control() {
         motor_command_[motor_index].kp = policy_kp_[motor_index];
         motor_command_[motor_index].kd = policy_kd_[motor_index];
     }
-    motor_manager_->write(motor_command_);
+    motor_io_->write(motor_command_);
     if (log_file_ != nullptr) write_log_row();
 }
 
@@ -1222,7 +1221,7 @@ void robot::ArtiH1::control() {
     // motors as if powered. Zero command (kp 0, kd 0) on every joint; keep running and logging until Ctrl+C.
     if (safety_estop_) {
         for (std::size_t i = 0; i < NUM_JOINTS; ++i) motor_command_[i] = motor_interface::motor_command_t{};
-        motor_manager_->write(motor_command_);
+        motor_io_->write(motor_command_);
         fault_ = fault_status() | (holding_ ? FAULT_HOLDING : 0) | safety_fault_bits();
         if (log_file_ != nullptr) write_log_row();
         return;
@@ -1320,7 +1319,7 @@ void robot::ArtiH1::control() {
         }
         gait_phase_ = next;
     }
-    motor_manager_->write(motor_command_);
+    motor_io_->write(motor_command_);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1519,7 +1518,7 @@ void robot::ArtiH1::olaf_servo_loop() {
             cmd[motor_index].kd = policy_kd_[motor_index];
         }
         std::lock_guard<std::mutex> lock(olaf_servo_mutex_);   // the hold hand-off clears the flag under this lock
-        if (olaf_servo_active_) motor_manager_->write(cmd);
+        if (olaf_servo_active_) motor_io_->write(cmd);
     }
 }
 
@@ -1580,7 +1579,7 @@ bool robot::ArtiH1::wait_for_motor_power(const std::function<bool()>& keep_runni
                 std::cout << "[ArtiH1] motor power on (" << v.status.motor_mv / 1000.0 << " V), waiting for the motors"
                           << std::endl;
             }
-            if (!motor_manager_->comm_fault()) {
+            if (!motor_io_->comm_fault()) {
                 safety_powered_ = true;   // from here a power or link loss is an emergency stop
                 std::cout << "[ArtiH1] motors answer: starting." << std::endl;
                 return true;
@@ -1629,8 +1628,8 @@ void robot::ArtiH1::safety_service() {
 
     // operator combos on the physical pad (a lost pad reads as released)
     joy_interface::joy_data_t joy{};
-    const bool joy_ok = joy_handler_ && joy_handler_->connected();
-    if (joy_ok) joy_handler_->read(joy);
+    const bool joy_ok = joy_io_ && joy_io_->connected();
+    if (joy_ok) joy_io_->read(joy);
     const bool mode_buttons = joy.cross || joy.circle;
     const bool rearm_combo = joy_ok && joy.l1 && joy.r1 && joy.triangle && !joy.square && !mode_buttons;
     const bool cal_combo = joy_ok && joy.l1 && joy.r1 && joy.square && !joy.triangle && !mode_buttons;
@@ -1687,7 +1686,7 @@ void robot::ArtiH1::safety_enter_estop(const char* reason) {
     }
     olaf_stand_request_ = false;
     for (std::size_t i = 0; i < NUM_JOINTS; ++i) motor_command_[i] = motor_interface::motor_command_t{};
-    if (motor_manager_) motor_manager_->write(motor_command_);
+    if (motor_io_) motor_io_->write(motor_command_);
     const double t = log_start_ == std::chrono::steady_clock::time_point{} ? 0.0
                      : std::chrono::duration<double>(std::chrono::steady_clock::now() - log_start_).count();
     std::cerr << "[ArtiH1] t=" << t << " s EMERGENCY STOP: " << (reason ? reason : "safety link") << ". Motor power is"
@@ -1699,7 +1698,7 @@ void robot::ArtiH1::safety_enter_estop(const char* reason) {
 
 bool robot::ArtiH1::safety_stood() const {
     // stand reached during the fault hold: settle time over, motor link up and every joint at the hold target
-    if (!holding_ || !motor_manager_ || motor_manager_->comm_fault()) return false;
+    if (!holding_ || !motor_io_ || motor_io_->comm_fault()) return false;
     const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - hold_start_).count();
     if (t < fault_settle_time_) return false;
     const double tolerance = safety_link_ ? safety_link_->config().stood_joint_tolerance : 0.1;
