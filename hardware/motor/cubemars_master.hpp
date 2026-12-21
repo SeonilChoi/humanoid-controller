@@ -1,11 +1,16 @@
 #ifndef MOTOR_MASTER_CUBEMARS_MASTER_HPP_
 #define MOTOR_MASTER_CUBEMARS_MASTER_HPP_
 
+#include <atomic>
+#include <cerrno>
+#include <chrono>
 #include <string>
 #include <cstdint>
 #include <cstring>
+#include <iostream>
 #include <stdexcept>
 
+#include <poll.h>
 #include <unistd.h>
 #include <net/if.h>
 #include <sys/ioctl.h>
@@ -17,6 +22,11 @@
 #include "hardware/motor/cubemars_driver.hpp"
 
 namespace cubemars {
+
+// Reply wait per motor. A reply frame takes ~0.1 ms at 1 Mbit/s; without a limit one silent motor blocked the read
+// forever, the thread stopped and nobody saw a lost link.
+constexpr auto RX_TIMEOUT = std::chrono::microseconds(2000);
+constexpr int MAX_CONSECUTIVE_FAILURES = 5;
 
 class CubemarsMaster : public motor_interface::MotorMaster {
 public:
@@ -86,12 +96,33 @@ public:
             std::memcpy(tx.data, tx_buffer, tx_size);
             send_frame(tx);
 
-            can_frame rx{};
-            receive_frame(id, rx);
+            // a missed reply keeps the previous status, only repeated misses count as a lost link; the thread keeps
+            // sending and retrying, and the robot sees comm_lost() and holds its pose (same rule as UnitreeMaster)
+            try {
+                can_frame rx{};
+                receive_frame(id, rx);
 
-            driver.decode(rx.data, rx.can_dlc, status[i]);
+                driver.decode(rx.data, rx.can_dlc, status[i]);
+                if (failures_[i] >= MAX_CONSECUTIVE_FAILURES) {
+                    std::cerr << "[CubemarsMaster::update] id " << static_cast<int>(id) << ": link back." << std::endl;
+                }
+                failures_[i] = 0;
+            } catch (const std::exception& e) {
+                ++failures_[i];
+                if (failures_[i] < MAX_CONSECUTIVE_FAILURES) {
+                    std::cerr << "[CubemarsMaster::update] id " << static_cast<int>(id) << ": " << e.what() << std::endl;
+                } else if (failures_[i] == MAX_CONSECUTIVE_FAILURES) {
+                    std::cerr << "[CubemarsMaster::update] id " << static_cast<int>(id) << ": " << e.what()
+                              << " - link LOST (" << MAX_CONSECUTIVE_FAILURES << " misses in a row), retrying." << std::endl;
+                }
+            }
         }
+        bool lost = false;
+        for (uint8_t i = 0; i < n_ids_; ++i) lost = lost || failures_[i] >= MAX_CONSECUTIVE_FAILURES;
+        lost_.store(lost);
     }
+
+    bool comm_lost() const override { return lost_.load(); }
 
     void shutdown() override {
         for (auto& [id, driver] : drivers_) {
@@ -115,13 +146,38 @@ private:
         if (written != sizeof(frame)) throw std::runtime_error("[CubemarsMaster::send_frame] Failed to send CAN frame.");
     }
 
+    // Waits for the reply of this motor until RX_TIMEOUT; frames of other IDs (a late reply of the previous motor)
+    // are skipped.
     void receive_frame(uint8_t id, can_frame& frame) {
+        const auto deadline = std::chrono::steady_clock::now() + RX_TIMEOUT;
         while (true) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) throw std::runtime_error("[CubemarsMaster::receive_frame] timeout.");
+
+            const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - now);
+            timespec ts{};
+            ts.tv_sec = static_cast<time_t>(remaining.count() / 1'000'000'000LL);
+            ts.tv_nsec = static_cast<long>(remaining.count() % 1'000'000'000LL);
+
+            pollfd pfd{};
+            pfd.fd = socket_;
+            pfd.events = POLLIN;
+
+            const int ret = ::ppoll(&pfd, 1, &ts, nullptr);
+            if (ret < 0) {
+                if (errno == EINTR) continue;
+                throw std::runtime_error("[CubemarsMaster::receive_frame] ppoll failed.");
+            }
+            if (ret == 0) throw std::runtime_error("[CubemarsMaster::receive_frame] timeout.");
+            if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                throw std::runtime_error("[CubemarsMaster::receive_frame] CAN socket error.");
+            }
+
             const ssize_t received = ::read(socket_, &frame, sizeof(frame));
 
             if (received < 0) {
                 if (errno == EINTR) continue;
-                throw std::runtime_error("[Cubemars::receive_frame] read failed.");
+                throw std::runtime_error("[CubemarsMaster::receive_frame] read failed.");
             }
 
             if (received != sizeof(frame)) continue;
@@ -134,6 +190,10 @@ private:
     std::string device_;
 
     int socket_{-1};
+
+    int failures_[motor_interface::MAX_MOTORS]{};
+
+    std::atomic<bool> lost_{false};
 };
 
 } // namespace cubemars
