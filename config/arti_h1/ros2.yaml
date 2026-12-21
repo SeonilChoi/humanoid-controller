@@ -36,4 +36,5 @@
     i3:
       enable: false               # autonomous mode (START on the pad in stand-neutral)
       watchdog_timeout: 0.3       # s: commander heartbeat
+      max_message_age: 0.5        # s: older commands and heartbeats are dropped (needs synced clocks)
       pad_threshold: 0.3          # stick deflection that counts as pad input

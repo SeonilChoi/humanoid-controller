@@ -81,7 +81,8 @@ class ArtiH1ControllerNode : public rclcpp::Node {
 public:
     explicit ArtiH1ControllerNode(const rclcpp::NodeOptions& options)
         : rclcpp::Node("arti_h1_controller", options),
-          arbiter_(kI3Major, declare_parameter<double>("i3.watchdog_timeout", 0.3)) {
+          arbiter_(kI3Major, declare_parameter<double>("i3.watchdog_timeout", 0.3),
+                   declare_parameter<double>("i3.max_message_age", 0.5)) {
         robot_config_file_ = declare_parameter<std::string>("robot_config_file", "");
         model_file_ = declare_parameter<std::string>("model_file", "");
         observe_ = declare_parameter<bool>("observe", false);
@@ -140,13 +141,17 @@ public:
                 c.pitch = m->pitch;
                 c.yaw = m->yaw;
                 c.valid_for = m->valid_for;
+                c.age = wall_seconds() - m->stamp;
                 std::lock_guard<std::mutex> lock(arbiter_mutex_);
                 arbiter_.on_command(steady_seconds(), c);
+                warn_stale(c.age);
             });
         heartbeat_sub_ = create_subscription<humanoid_interfaces::msg::Heartbeat>(
             "/humanoid/gateway_heartbeat", sub_qos, [this](humanoid_interfaces::msg::Heartbeat::ConstSharedPtr m) {
                 std::lock_guard<std::mutex> lock(arbiter_mutex_);
-                arbiter_.on_heartbeat(steady_seconds(), m->major);
+                const double age = wall_seconds() - m->stamp;
+                arbiter_.on_heartbeat(steady_seconds(), m->major, age);
+                warn_stale(age);
             });
         status_pub_ = create_publisher<humanoid_interfaces::msg::RobotStatus>("/humanoid/robot_status", pub_qos);
         switched_pub_ = create_publisher<humanoid_interfaces::msg::PolicySwitched>("/humanoid/policy_switched", pub_qos);
@@ -372,6 +377,17 @@ private:
     std::unique_ptr<RosSafetyIO> safety_io_;
 
     // I3
+    // arbiter_mutex_ held. Says once per 5 s that I3 messages are dropped for their age (network delay, or the
+    // sender's clock and this computer's clock apart).
+    void warn_stale(double age) {
+        if (arbiter_.stale() == stale_seen_) return;
+        stale_seen_ = arbiter_.stale();
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
+                             "I3 message dropped: age %.3f s is outside i3.max_message_age (%u dropped). "
+                             "Check the network delay and the clocks of both computers.", age, stale_seen_);
+    }
+
+    uint32_t stale_seen_{0};
     std::mutex arbiter_mutex_;
     I3Arbiter arbiter_;
     rclcpp::Subscription<humanoid_interfaces::msg::JoyCommand>::SharedPtr command_sub_;

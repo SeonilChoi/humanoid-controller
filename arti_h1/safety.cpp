@@ -154,7 +154,7 @@ void robot::ArtiH1::safety_service() {
         std::cerr << "[ArtiH1] safety WARNING: battery low (" << safety_view_.status.motor_mv / 1000.0 << " V)" << std::endl;
     }
     if (r.tof_uncal && !safety_tof_uncal_) {
-        std::cout << "[ArtiH1] safety: ToF has no floor baseline; stand on a clear floor and hold L1 + R1 + square" << std::endl;
+        std::cout << "[ArtiH1] safety: ToF has no floor baseline, walking is blocked; stand on a clear floor and hold L1 + R1 + square" << std::endl;
     }
     safety_protective_stop_ = r.protective_stop;
     safety_block_walk_ = r.block_walk;

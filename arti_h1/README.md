@@ -119,7 +119,9 @@ and publishes `/humanoid/robot_status` (every control tick), `/humanoid/policy_s
 START on the pad while standing with the sticks released switches to autonomous mode: accepted commands (fresh
 gateway heartbeat, request WALK / STAND / NONE, `valid_for` > 0) then replace the sticks and cross / circle. Any pad
 input, a lost pad, an IMU hold or an emergency stop returns to joystick mode at once (a walking robot then stands at
-the next touchdown).
+the next touchdown). Commands and gateway heartbeats older than `i3.max_message_age` (0.5 s, by their send time)
+are dropped, so the clocks of the operator PC and this computer must agree (NTP / chrony); the node warns when it
+drops one.
 
 ## On-board computer experiments
 

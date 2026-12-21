@@ -171,7 +171,7 @@ struct Reaction {
     bool protective_stop{false};   // walking must end now: switch to stand (ignored while standing)
     bool block_walk{false};        // the protective-stop cause is present: do not start walking
     bool batt_low{false};          // warning only
-    bool tof_uncal{false};         // warning: the ToF has no floor baseline
+    bool tof_uncal{false};         // the ToF has no floor baseline: a protective-stop cause (in block_walk too)
 };
 
 inline Reaction react(const LinkView& v, bool healthy, bool walking, bool autonomous) {
@@ -191,7 +191,8 @@ inline Reaction react(const LinkView& v, bool healthy, bool walking, bool autono
     }
     if (healthy) {
         const uint8_t f = v.status.stop_flags;
-        r.block_walk = (f & STOP_TOF_NEAR) || (autonomous && (f & STOP_TOF_FAULT));
+        // without a floor baseline the obstacle distance means nothing, so it stops walking in both modes
+        r.block_walk = (f & STOP_TOF_NEAR) || (f & STOP_TOF_UNCAL) || (autonomous && (f & STOP_TOF_FAULT));
         r.protective_stop = walking && r.block_walk;
         r.batt_low = (f & STOP_BATT_LOW) != 0;
         r.tof_uncal = (f & STOP_TOF_UNCAL) != 0;

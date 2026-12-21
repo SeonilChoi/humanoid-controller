@@ -221,8 +221,11 @@ void test_reactions() {
     r = react(healthy_view(ST_ARMED, STOP_BATT_LOW, 1), true, true, false);
     CHECK(r.batt_low && !r.estop && !r.protective_stop);
 
-    // ToF uncalibrated: warning
-    CHECK(react(healthy_view(ST_ARMED, STOP_TOF_UNCAL, 1), true, false, false).tof_uncal);
+    // ToF uncalibrated: protective stop cause in both modes
+    r = react(healthy_view(ST_ARMED, STOP_TOF_UNCAL, 1), true, false, false);
+    CHECK(r.tof_uncal && r.block_walk && !r.protective_stop && !r.estop);
+    r = react(healthy_view(ST_ARMED, STOP_TOF_UNCAL, 1), true, true, false);
+    CHECK(r.tof_uncal && r.block_walk && r.protective_stop && !r.estop);
 }
 
 } // namespace
