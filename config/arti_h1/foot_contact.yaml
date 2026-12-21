@@ -1,0 +1,13 @@
+# Foot contact from the foot IMU (estimation/foot_contact.hpp), read by tools/leg_contact_check.
+# FIRST VALUES, not measured: set them from the still-noise record (L5), the tap test (L6) and the hung-robot record
+# (R1). Offline checks only; the controller does not read this file.
+foot_contact:
+  still_gyro: 0.15        # rad/s
+  still_accel: 0.8        # m/s^2 off gravity
+  still_time: 0.04        # s
+  moving_gyro: 0.6        # rad/s
+  moving_accel: 3.0       # m/s^2 off gravity
+  release_time: 0.02      # s
+  impact_accel: 15.0      # m/s^2 off gravity
+  slip_gyro: 0.3          # rad/s
+  max_gap: 0.05           # s

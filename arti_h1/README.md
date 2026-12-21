@@ -280,6 +280,72 @@ controller (new body).
 first. Its test 4 (all sensors on) repeats J4 (`loop_jitter`) while the sensors run. The sensors only read: they do not
 change what the robot does.
 
+## Leg IMU experiments
+
+Eight iAHRS IMUs sit on the legs (hip, shin, ankle, foot of each leg). The robot has no contact sensors, so these
+experiments look at whether the foot and link IMUs can tell contact, link angle and vibration. **Recording and
+offline checks only: nothing here is read by the controller, the control path or the policy input.** The body IMU
+entry in `config/arti_h1/sensor.yaml`, the request / response iAHRS driver (`type: iahrs`) and `imu_test_only` are
+unchanged.
+
+**Sync mode.** The request / response driver gets about 85 samples a second and no time stamp, too slow for an
+impact. The IMU can also send by itself ("sync data": one line every period, with its own time). `type: iahrs_stream`
+(`hardware/imu/iahrs_stream.hpp`) only listens to that; it never writes to the IMU. One IMU runs one of the two modes.
+
+**Changing an IMU's settings** (sync output on, period, data mask, baud rate) is done with `tools/iahrs_setup`. The
+IMU keeps these settings after power-off, so this is an asked-for step, one IMU at a time:
+
+```bash
+./tools/iahrs_setup read    /dev/iAHRS0 --baud 115200 --record records/iahrs0_before.txt   # reads only; keep this file
+./tools/iahrs_setup apply   /dev/iAHRS0 --baud 115200 --record records/iahrs0_before.txt \
+                            --period-ms 5 --data 0x8D --new-baud 921600                    # lists the commands, asks for "yes"
+./tools/iahrs_setup restore /dev/iAHRS0 --baud 921600 --record records/iahrs0_before.txt   # back to the recorded values
+```
+
+`0x8D` = time, acceleration, angular velocity, quaternion. The commands are from the vendor manual and were tried
+only against a made-up IMU: run `read` first and check that its output makes sense before any `apply`.
+`/dev/iAHRS4` .. `7` have no udev rule yet; add them to `requirements/udev-rules.sh` when the USB ports are known.
+
+**Without the robot** (IMUs on the bench, motor power off):
+
+| # | Experiment | Command | Record |
+|---|---|---|---|
+| L1 | All eight found and read | `ls -l /dev/iAHRS*`, then `iahrs_setup read` on each | device name per port, settings |
+| L2 | Sync output rate and dropouts | `leg_imu_log` at 10, 5 and 2 ms periods | rate, interval p50 / p99, lost, clock |
+| L3 | Control-loop timing with all eight on | `leg_imu_log` next to `loop_jitter` (J4) | `loop_jitter` result, CPU |
+| L4 | Time offset to the body IMU | both on one board, shake it, `leg_imu_log` with a yaml holding both | lag between the two gyro signals |
+| L5 | Still noise, 30 min | `leg_imu_log --seconds 1800 --out` | noise and bias per axis, temperature drift |
+| L6 | Tap test | tap the foot IMU's mount, `leg_imu_log --out`, then `leg_contact_check` | peak size, over-range, impacts found |
+
+```bash
+./tools/leg_imu_log ../config/hardware/iahrs_legs.yaml --min-rate 180 --max-gap 0.05 --seconds 60 --out records/legs.csv
+./tools/leg_contact_check records/legs.csv --index 3 --limits ../config/arti_h1/foot_contact.yaml --out records/contact_left.csv
+```
+
+- `leg_imu_log` prints per IMU the rate, the interval between the IMU's own time stamps, the longest gap, the samples
+  lost by that time, and the IMU clock's speed against the computer's (`clock`, 1 = same); last line `PASS` / `FAIL`
+  against `--min-rate` and `--max-gap` (set them for the period under test: 180 Hz fits a 5 ms period).
+- `leg_contact_check` reads the log, lists contact phases, impacts and slips of one IMU and gives no verdict.
+- The limits in `config/arti_h1/foot_contact.yaml` are first values. Set `still_*` from L5 and `impact_accel` from L6.
+- The lag of L4 and the analysis of L5 have no program yet: they are read from the CSV.
+
+**With the hung robot** (needs the robot; these are the controller's normal hung tests with the leg IMUs recorded
+next to them, so the rules of those tests apply):
+
+| # | Experiment | Compare with | Looks for |
+|---|---|---|---|
+| R1 | Foot contact from the foot IMU while stepping | gait clock, motor currents (controller log) | contact phases match the gait |
+| R2 | Link tilt from each link IMU | encoder angles | zero offsets, backlash |
+| R3 | Link vibration while standing and stepping | step frequency | resonances, loose mounts |
+| R4 | Slip | foot IMU rate during contact | slips found, false alarms |
+
+R1 and R4 use `leg_imu_log` and `leg_contact_check` as above; joining the result with the controller log by time, and
+the programs for R2 and R3, are not written yet. The motor values are lined up in time with the IMUs in R2 (the motors
+have to move for that).
+
+**Later, not here:** a body-velocity estimate from contact, body IMU and joint angles, and that velocity as a policy
+input, are candidates for the next generation. The simulation needs the same sensor model first.
+
 ## Hardware notes
 
 - To use an iAHRS as the robot's body IMU, set the `imu_body` index in `config/arti_h1/sensor.yaml` to an

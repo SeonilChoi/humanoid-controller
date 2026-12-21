@@ -50,6 +50,7 @@ add_library(imu
     hardware/imu/sensor_manager.cpp
     hardware/imu/xsens_mti.cpp
     hardware/imu/iahrs.cpp
+    hardware/imu/iahrs_stream.cpp
 )
 add_dependencies(imu xspublic_build)
 target_include_directories(imu PUBLIC ${XSPUBLIC_DIR})
@@ -97,6 +98,19 @@ endforeach()
 if(HUMANOID_CONTROLLER_TESTS)
     add_executable(test_i3_arbiter tests/test_i3_arbiter.cpp)
     add_test(NAME i3_arbiter COMMAND test_i3_arbiter)
+
+    add_executable(test_iahrs_sync tests/test_iahrs_sync.cpp)
+    add_test(NAME iahrs_sync COMMAND test_iahrs_sync)
+
+    add_executable(test_iahrs_stream tests/test_iahrs_stream.cpp hardware/imu/iahrs_stream.cpp)
+    target_link_libraries(test_iahrs_stream PRIVATE Threads::Threads)
+    add_test(NAME iahrs_stream COMMAND test_iahrs_stream)
+
+    add_executable(test_stream_stats tests/test_stream_stats.cpp)
+    add_test(NAME stream_stats COMMAND test_stream_stats)
+
+    add_executable(test_foot_contact tests/test_foot_contact.cpp)
+    add_test(NAME foot_contact COMMAND test_foot_contact)
 endif()
 
 # ---- ros2/: ROS 2 package, built when ROS 2 is sourced (colcon build) ---------------------------------------------

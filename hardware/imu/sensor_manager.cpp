@@ -9,6 +9,7 @@
 #include "hardware/imu/sensor_manager.hpp"
 #include "hardware/imu/xsens_mti.hpp"
 #include "hardware/imu/iahrs.hpp"
+#include "hardware/imu/iahrs_stream.hpp"
 
 sensor_manager::SensorManager::SensorManager(const std::string& config_file) {
     load(config_file);
@@ -76,6 +77,12 @@ void sensor_manager::SensorManager::load(const std::string& config_file) {
                 sensors_[sensor_index] = std::make_unique<imu::XsensMti>(period, device, baudrate);
 	    } else if (type == "iahrs") {
                 sensors_[sensor_index] = std::make_unique<imu::Iahrs>(period, device, baudrate);
+            } else if (type == "iahrs_stream") {
+                // Sync mode (listen only); 'sync_data' is the data mask the IMU was set to send.
+                if (!s["sync_data"]) throw std::runtime_error("[SensorManager::load] iahrs_stream needs sync_data.");
+
+                sensors_[sensor_index] = std::make_unique<imu::IahrsStream>(period, device, baudrate,
+                                                                            s["sync_data"].as<uint32_t>());
             }
         }
 
