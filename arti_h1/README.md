@@ -273,6 +273,11 @@ stop) no motor can move, whatever these programs send.
 ESP32), speaker loudness (speaker), depth camera and LiDAR data (their SDKs are not installed yet), the full
 controller (new body).
 
+**Sensor pre-tests** (LiDAR, depth camera, localization) are in the `humanoid-perception` repository, branch
+`arti-h1`: `docs/arti_h1_pretests.md` for the order and commands, `docs/external.md` for the drivers to get. Do J1-J4
+first. Its test 4 (all sensors on) repeats J4 (`loop_jitter`) while the sensors run. The sensors only read: they do not
+change what the robot does.
+
 ## Hardware notes
 
 - To use an iAHRS as the robot's body IMU, set the `imu_body` index in `config/arti_h1/sensor.yaml` to an
