@@ -16,6 +16,8 @@ robot interfaces, hardware nodes, bench tools) are described in the top-level `R
 | `msg/SafetyHostState.msg` | safety-link host state (SafetyStatus is in humanoid_interfaces) |
 | `config/arti_h1/` | `robot_olaf.yaml` (robot yaml), `motor.yaml`, `sensor.yaml`, `joy_f710.yaml` (pad in use), `joy_dualsense.yaml` (fallback pad), `safety_link.yaml`, `ros2.yaml`, `robot.urdf`, the two ONNX policies, `olaf_walk_keys.yaml`, `sysid.yaml` and `sysid_motion_292.yaml` (sysid tests) |
 | `tools/sysid.cpp`, `tools/comm_timeout.md` | ARTI-H1 joint system identification; the command-timeout procedure for the shared `tools/comm_timeout.cpp` |
+| `tools/jetson_check.sh`, `tools/policy_bench.cpp`, `tools/loop_jitter.cpp`, `tools/imu_rate.cpp`, `tools/i3_link_check.py`, `tools/timing_stats.hpp` | on-board computer experiments (below) |
+| `config/arti_h1/zenoh_bridge.json5`, `requirements/systemd/`, `requirements/install-services.sh` | Zenoh-ROS 2 bridge config; start-up services |
 
 ## Run
 
@@ -118,6 +120,158 @@ START on the pad while standing with the sticks released switches to autonomous 
 gateway heartbeat, request WALK / STAND / NONE, `valid_for` > 0) then replace the sticks and cross / circle. Any pad
 input, a lost pad, an IMU hold or an emergency stop returns to joystick mode at once (a walking robot then stands at
 the next touchdown).
+
+## On-board computer experiments
+
+What can be checked with the on-board computer (Jetson) alone, before the new body is assembled. Run the commands
+from `build/` (a colcon build: `build/humanoid_controller/`), in this order. Each program prints `PASS` or `FAIL` on its
+last line and exits with 0 (pass), 1 (fail) or 2 (error).
+
+**These move nothing.** None of them sends a motor command; J1-J5, J8, J9 open no motor at all.
+
+| # | Experiment | Parts | Command | Pass |
+|---|---|---|---|---|
+| J1 | Environment, devices | Jetson, USB parts | `../tools/jetson_check.sh` | `0 failed` |
+| J2 | Build, host tests | Jetson | `colcon build`, `ctest` | build ends, all tests pass |
+| J3 | Policy inference time | Jetson | `./tools/policy_bench` | slowest update < control period |
+| J4 | Control-loop timing | Jetson | `./tools/loop_jitter` | 0 missed periods, 0 stalls |
+| J5 | Same, while speaking | Jetson | `loop_jitter` + `speech_bench.py --loop` | as J4 |
+| J6 | Body IMU | Xsens | `./tools/imu_check`, `./tools/imu_rate` | axes right; longest gap < limit |
+| J7 | Pad | F710 | `./tools/joy_check` | sticks, directions, buttons right |
+| J8 | Microphone | ReSpeaker | `../tools/jetson_check.sh --mic` | recording is not silent |
+| J9 | Link to the operator PC | operator PC | `python3 ../tools/i3_link_check.py` | heartbeats arrive, none lost |
+| J10 | Start-up services | Jetson, sudo | `../requirements/install-services.sh` | after a reboot the units are active |
+
+Speech synthesis time and memory are measured in humanoid-behavior (`tools/speech_bench.py`, its README).
+
+**J1 environment and devices.** Reads only (no sudo). One line per item: `OK`, `FAIL`, `WARN` or `SKIP` (part not
+plugged in). Plug in what you have, then:
+```bash
+../tools/jetson_check.sh --out jetson_check.txt
+../tools/jetson_check.sh --lidar-ip <LiDAR address>      # adds a ping to the LiDAR
+```
+Expected: kernel and L4T, CPU governor and power mode, the Setup packages (yaml-cpp, Eigen, libusb, Pinocchio, ONNX
+Runtime, ROS 2), the `slcan` / `gs_usb` modules, the CAN interface of `motor.yaml`, `/dev/Unitree`, `/dev/CANable`,
+`/dev/Xsens`, `/dev/esp32_safety`, the pad receiver, the depth camera and the microphone on USB. Pass: `0 failed`
+(a `SKIP` is a part that is not connected).
+
+**J2 build and host tests.**
+```bash
+cd ~/ros2_ws && colcon build --packages-up-to humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
+cd build/humanoid_controller && ctest --output-on-failure
+python3 ~/humanoid_controller/tests/test_i3_link_check.py
+```
+Pass: the build ends without error and every test passes (`timing_stats`, `safety_frame`, `safety_logic`,
+`i3_arbiter`, the Olaf parity tests when their fixtures are there).
+
+**J3 policy inference time.** Loads the walking and the standing model of the robot yaml through the controller's
+own `OnnxPolicy` and times 5000 updates on random observations.
+```bash
+./tools/policy_bench ../config/arti_h1/robot_olaf.yaml --out policy_bench.csv
+```
+```
+model   obs   load_ms   mean_ms    p50_ms    p99_ms    max_ms  result
+walk     80      ...       ...       ...       ...       ...   PASS
+stand    79      ...       ...       ...       ...       ...   PASS
+```
+Pass: `max_ms` of both models is under the control period (`policy.control_dt`, 20 ms). Write down `p99_ms`.
+
+**J4 control-loop timing.** Runs the 50 Hz control loop (one walking-policy update per tick) and the 600 Hz servo
+loop the way the controller schedules them, with no hardware, for 60 s.
+```bash
+tegrastats --interval 1000 --logfile tegrastats_idle.log &     # temperature and power next to it
+./tools/loop_jitter ../config/arti_h1/robot_olaf.yaml ../config/arti_h1/safety_link.yaml --out loop_idle.csv
+kill %1
+```
+```
+loop       ticks period_ms late_mean  late_p99  late_max   gap_max  missed  stalls
+control     3000    20.000       ...       ...       ...       ...       0       0
+servo      36000     1.667       ...       ...       ...       ...     ...       0
+```
+`late_*` is how late a tick started (ms), `gap_max` the longest time between two ticks, `missed` the ticks that started
+a whole period late, `stalls` the gaps over `loop_timeout_ms` of `safety_link.yaml` (60 ms: beyond it the ESP32
+heartbeat counter stops and the motor contactor opens). Pass: the control row has `missed 0` and `stalls 0`. The
+servo row is for the record.
+
+**J5 the same while the speaker program synthesises.** In a second terminal start the load, then repeat J4:
+```bash
+~/humanoid-behavior/.venv/bin/python ~/humanoid-behavior/tools/speech_bench.py --repeat 1 --loop 90   # terminal 2
+./tools/loop_jitter ../config/arti_h1/robot_olaf.yaml ../config/arti_h1/safety_link.yaml --out loop_speech.csv
+```
+Pass: as J4. If it fails, lower the speaker program's thread count and repeat (`speech_bench.py --threads 1,2,4`
+shows what each count costs).
+
+**J6 body IMU.** `imu_check` for the axes and signs by eye (tilt and turn the sensor), `imu_rate` for dropouts:
+```bash
+./tools/imu_check ../config/arti_h1/sensor.yaml
+./tools/imu_rate ../config/arti_h1/sensor.yaml ../config/arti_h1/robot_olaf.yaml --seconds 60
+```
+```
+imu     samples   rate_hz  gap_p99_ms  gap_max_ms     tail_ms  result
+0           ...       ...         ...         ...         ...  PASS
+```
+`imu_rate` counts a new sample whenever the reading changes (polled at 1 kHz). Pass: the longest time without a new
+sample (`gap_max_ms`, `tail_ms`) is under `policy.imu_stale_time` (0.2 s, the controller's "IMU lost" limit).
+
+**J7 pad.** `./tools/joy_check ../config/arti_h1/joy_f710.yaml` (top-level README, Joystick test).
+
+**J8 microphone.** Records 5 s (speak or clap) into `./mic_check_<time>.wav`:
+```bash
+arecord -l                                   # find the card number of the microphone
+../tools/jetson_check.sh --mic plughw:<card>,0
+```
+Pass: `OK recording ... peak N / 32767` (a silent file fails).
+
+**J9 link to the operator PC.** `tools/i3_link_check.py` stands where the controller stands on I3, without the
+controller: it publishes a robot heartbeat and a status that says joystick mode and emergency stop, and counts the
+gateway's heartbeats. It opens no hardware and executes no command; it refuses to start when the controller is running.
+The bridge is `zenoh-bridge-ros2dds` (not in this repository; install it first) with
+`config/arti_h1/zenoh_bridge.json5`: loopback only, I3 topics only, no multicast scouting.
+```bash
+# Jetson, terminal 1: the bridge
+zenoh-bridge-ros2dds -c ../config/arti_h1/zenoh_bridge.json5
+# Jetson, terminal 2: tunnel to the gateway PC (the gateway keeps connect: tcp/127.0.0.1:7447)
+ssh -N -R 127.0.0.1:7447:127.0.0.1:7447 <user>@<gateway PC>
+# operator PC: start the gateway with robot.kind: zenoh (humanoid-llm-gateway README)
+# Jetson, terminal 3
+source ~/ros2_ws/install/setup.bash
+python3 ../tools/i3_link_check.py --seconds 30
+```
+```
+gateway heartbeat: 300 received (10.0 Hz), 0 lost, 0 with another major, longest pause ... ms, age median ... ms
+PASS: heartbeats with major 1, none lost, no pause over 300 ms
+```
+Pass: that line, and on the operator PC `get_status` shows joystick mode and emergency stop; a `walk` request ends
+`rejected` and appears here as nothing or as a line ending `not executed`. The age is the network delay only when the
+two clocks are synchronised.
+
+**J10 start-up services.** `requirements/install-services.sh` uses sudo: run it yourself. It installs
+`humanoid-can` (the CAN interface up, no frame sent), `humanoid-zenoh-bridge` and `humanoid-speech`. **The controller
+is not started at boot**: it homes the legs when it starts, so an operator starts it by hand with the robot on the
+hanger.
+```bash
+../requirements/install-services.sh          # --remove undoes it
+sudo reboot
+systemctl status humanoid-can humanoid-zenoh-bridge humanoid-speech
+ip link show can1
+```
+Pass: after the reboot the installed units are `active` and `can1` is `UP`, with nobody logged in.
+
+**These need motor power** (already there; run them only when asked to):
+
+| Program | Moves | Before it starts |
+|---|---|---|
+| `motor_check` | no (zero gains) | - |
+| `comm_timeout` | **yes**, one joint | asks for a typed `yes` (`--dry-run` does not) |
+| `sysid` | **yes**, all 12 joints | asks for a typed `yes`, then Enter per test |
+| `arti_h1.launch.py` | **yes**, homing at start | robot on the hanger |
+
+These talk to the motors directly, so the stop that always works is motor power: with the contactor open (emergency
+stop) no motor can move, whatever these programs send.
+
+**Waiting for parts:** safety link and re-arm (ESP32, contactor, e-stop buttons), front ToF protective stop (ToF,
+ESP32), speaker loudness (speaker), depth camera and LiDAR data (their SDKs are not installed yet), the full
+controller (new body).
 
 ## Hardware notes
 

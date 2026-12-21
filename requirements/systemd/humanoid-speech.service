@@ -1,0 +1,16 @@
+# Speaker program (humanoid-behavior, humanoid-speech): says the sentences that arrive on humanoid/speech.
+# It never moves the robot. Installed by requirements/install-services.sh.
+[Unit]
+Description=humanoid: speaker program
+After=humanoid-zenoh-bridge.service sound.target
+Wants=humanoid-zenoh-bridge.service
+
+[Service]
+User=@USER@
+SupplementaryGroups=audio
+ExecStart=@BEHAVIOR@/.venv/bin/humanoid-speech --connect tcp/127.0.0.1:7447
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

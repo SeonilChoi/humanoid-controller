@@ -1,0 +1,14 @@
+# Zenoh-ROS 2 bridge (config/arti_h1/zenoh_bridge.json5): loopback only, I3 topics only. It carries messages and
+# moves nothing by itself. Installed by requirements/install-services.sh.
+[Unit]
+Description=humanoid: Zenoh-ROS 2 bridge (I3 topics, loopback)
+After=network.target
+
+[Service]
+User=@USER@
+ExecStart=@BRIDGE@ -c @REPO@/config/arti_h1/zenoh_bridge.json5
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

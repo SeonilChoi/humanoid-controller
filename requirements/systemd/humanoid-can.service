@@ -1,0 +1,17 @@
+# CAN interface of the ankle motors: the USB CAN adapter (SLCAN) as @CAN_IF@, up after every boot.
+# Sends nothing on the bus. Installed by requirements/install-services.sh.
+[Unit]
+Description=humanoid: CAN interface @CAN_IF@ (SLCAN on /dev/CANable)
+BindsTo=dev-CANable.device
+After=dev-CANable.device
+
+[Service]
+Type=forking
+ExecStartPre=/sbin/modprobe slcan
+ExecStart=/usr/bin/slcand -o -c -s8 /dev/CANable @CAN_IF@
+ExecStartPost=/bin/sleep 0.5
+ExecStartPost=/sbin/ip link set @CAN_IF@ up
+ExecStop=/usr/bin/pkill -f "slcand .* /dev/CANable"
+
+[Install]
+WantedBy=dev-CANable.device

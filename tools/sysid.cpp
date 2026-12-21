@@ -426,7 +426,15 @@ int main(int argc, char* argv[]) {
         std::cout << "  " << kJointNames[i] << "  [" << config.lo[i] << ", " << config.hi[i] << "]  "
                   << (info[i].unitree ? "unitree" : "cubemars") << " gear " << info[i].gear_ratio << std::endl;
     }
-    if (!wait_for_enter("[sysid] Robot hanging, feet free, nothing near the legs?")) return 0;
+    // This program moves every leg joint: start only on a typed "yes" (a stray Enter must not start it).
+    std::cout << "[sysid] All 12 leg joints will move (homing, then the tests in " << argv[2] << ").\n"
+              << "[sysid] Check: robot hanging, feet free, nothing near the legs, e-stop in reach.\n"
+              << "[sysid] Type 'yes' to start: " << std::flush;
+    std::string answer;
+    if (!std::getline(std::cin, answer) || answer != "yes") {
+        std::cout << "[sysid] not started." << std::endl;
+        return 0;
+    }
 
     motor_manager::MotorManager manager(argv[1]);
     Rig rig(manager, info, config);

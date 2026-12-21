@@ -1,0 +1,42 @@
+// Zenoh-ROS 2 bridge on the on-board computer (zenoh-bridge-ros2dds): the only door between the robot's ROS 2 and
+// the operator PC. It maps the ROS 2 topic /humanoid/<name> to the Zenoh key humanoid/<name>.
+//
+//   zenoh-bridge-ros2dds -c config/arti_h1/zenoh_bridge.json5
+//
+// - It listens on the loopback address only. The operator PC reaches it through an SSH tunnel (authentication and
+//   encryption come from SSH); nothing is opened to the network. See README "Link to the operator PC".
+// - No multicast scouting: peers connect to the one address below.
+// - Only the I3 topics pass. Everything else inside the robot (motor bus, IMU, pad, safety link) stays inside.
+// - humanoid-speech (a Zenoh client on this computer) connects to the same address and gets humanoid/speech.
+{
+  mode: "router",
+  listen: { endpoints: ["tcp/127.0.0.1:7447"] },
+  scouting: {
+    multicast: { enabled: false },
+    gossip: { enabled: false },
+  },
+  plugins: {
+    ros2dds: {
+      namespace: "/",
+      domain: 0,
+      allow: {
+        // robot -> operator PC
+        publishers: [
+          "/humanoid/robot_status",
+          "/humanoid/robot_heartbeat",
+          "/humanoid/policy_switched",
+        ],
+        // operator PC -> robot
+        subscribers: [
+          "/humanoid/joy_command",
+          "/humanoid/gateway_heartbeat",
+        ],
+        // nothing else: a pattern that matches no name
+        service_servers: ["^$"],
+        service_clients: ["^$"],
+        action_servers: ["^$"],
+        action_clients: ["^$"],
+      },
+    },
+  },
+}

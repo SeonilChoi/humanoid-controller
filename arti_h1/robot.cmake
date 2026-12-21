@@ -42,8 +42,14 @@ add_library(arti_h1
 )
 target_link_libraries(arti_h1 PUBLIC robot safety)
 
+# ---- on-board bench tools that run a policy (tools/policy_bench.cpp, tools/loop_jitter.cpp) -----------------------
+# The top-level tools loop links the hardware libraries only; these two also need the ONNX policy runner.
+foreach(policy_tool policy_bench loop_jitter)
+    target_link_libraries(${policy_tool} PRIVATE onnx_policy)
+endforeach()
+
 # ---- host-only tests ------------------------------------------------------------------------------------------------
-# Safety frame codec and host rules; the Olaf parity test of the observation / action numerics (arti_h1/olaf_math.hpp)
+# Safety frame codec and host rules; the bench tools' timing statistics (tools/timing_stats.hpp); the Olaf parity test of the observation / action numerics (arti_h1/olaf_math.hpp)
 # against fixtures recorded from the training env (arti_h1/gen_olaf_parity_fixture.py, run on the Isaac machine, into
 # arti_h1/fixtures/). Header-only: Eigen only.
 if(HUMANOID_CONTROLLER_TESTS)
@@ -54,6 +60,9 @@ if(HUMANOID_CONTROLLER_TESTS)
     add_executable(test_safety_logic hardware/safety/test_safety_logic.cpp)
     target_link_libraries(test_safety_logic PRIVATE safety_proto)
     add_test(NAME safety_logic COMMAND test_safety_logic)
+
+    add_executable(test_timing_stats tests/test_timing_stats.cpp)
+    add_test(NAME timing_stats COMMAND test_timing_stats)
 
     add_executable(test_olaf_parity arti_h1/test_olaf_parity.cpp)
     target_link_libraries(test_olaf_parity PRIVATE Eigen3::Eigen)
