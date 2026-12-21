@@ -89,6 +89,36 @@ void test_rejects_other_requests() {
     CHECK_EQ(a.ignored(), 2u);
 }
 
+void test_old_messages_dropped() {
+    I3Arbiter a(1, 0.3, 0.5);
+    a.set_robot_state(true, false);
+    a.on_heartbeat(0.0, 1, 0.8);                    // delayed heartbeat: not a sign of life
+    CHECK(!a.on_command(0.0, walk(1, 0.2, 5.0)));
+    a.on_heartbeat(0.0, 1, 0.01);
+    I3Command late = walk(2, 0.2, 5.0);
+    late.age = 0.6;                                 // sent 0.6 s ago
+    CHECK(!a.on_command(0.0, late));
+    CHECK_EQ(a.tick(0.0).policy, I3Target::kStand);
+    I3Command future = walk(3, 0.2, 5.0);
+    future.age = -0.6;                              // clocks apart
+    CHECK(!a.on_command(0.0, future));
+    CHECK_EQ(a.stale(), 3u);
+
+    // a fresh command runs for valid_for counted from its send time
+    I3Command c = walk(4, 0.2, 1.0);
+    c.age = 0.4;
+    CHECK(a.on_command(0.0, c));
+    a.on_heartbeat(0.5, 1, 0.01);
+    CHECK_EQ(a.tick(0.5).policy, I3Target::kWalk);
+    a.on_heartbeat(0.6, 1, 0.01);
+    CHECK_EQ(a.tick(0.61).policy, I3Target::kStand);
+
+    // a command whose valid_for is already used up by its age
+    I3Command spent = walk(5, 0.2, 0.3);
+    spent.age = 0.4;
+    CHECK(!a.on_command(0.7, spent));
+}
+
 } // namespace
 
 int main() {
@@ -98,5 +128,6 @@ int main() {
     test_watchdog();
     test_stop_and_mode_change_drop_target();
     test_rejects_other_requests();
+    test_old_messages_dropped();
     return test::result("test_i3_arbiter");
 }

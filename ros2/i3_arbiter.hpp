@@ -11,7 +11,11 @@
 //   - Commander heartbeat lost for watchdog_timeout: zero command and stand (watchdog_tripped). No heartbeat yet:
 //     commands are refused.
 //   - Leaving autonomous mode or a stop: zero command and stand.
-// Difference to the simulator: a command is refused until the first commander heartbeat has arrived.
+//   - Messages carry their send time. A command or heartbeat older than max_message_age (or stamped that far in the
+//     future) is dropped, and the remaining valid_for is shortened by the age. This needs the sender's clock and this
+//     computer's clock to agree (NTP / chrony); with clocks apart every command is refused, which is the safe side.
+// Differences to the simulator: a command is refused until the first commander heartbeat has arrived, and the
+// simulator does not check the message age.
 
 #include <array>
 #include <cstdint>
@@ -25,6 +29,7 @@ struct I3Command {
     double vx{0.0}, vy{0.0}, wz{0.0};
     double dz{0.0}, roll{0.0}, pitch{0.0}, yaw{0.0};
     double valid_for{0.0};
+    double age{0.0};   // s between the sender's stamp and reception (receiver wall clock - stamp)
 };
 
 struct I3Target {
@@ -42,10 +47,17 @@ class I3Arbiter {
 public:
     static constexpr uint8_t kRequestNone = 0;
 
-    I3Arbiter(uint16_t major, double watchdog_timeout) : major_(major), watchdog_timeout_(watchdog_timeout) {}
+    // max_message_age <= 0 turns the age check off (tests of the other rules, a link without stamps)
+    I3Arbiter(uint16_t major, double watchdog_timeout, double max_message_age = 0.0)
+        : major_(major), watchdog_timeout_(watchdog_timeout), max_message_age_(max_message_age) {}
 
-    void on_heartbeat(double now, uint16_t major) {
-        if (major == major_) last_heartbeat_ = now;
+    void on_heartbeat(double now, uint16_t major, double age = 0.0) {
+        if (major != major_) return;
+        if (too_old(age)) {
+            ++stale_;
+            return;
+        }
+        last_heartbeat_ = now;
     }
 
     // Robot side, every control tick before tick(): leaving autonomous mode or a stop drops the target to stand.
@@ -57,12 +69,18 @@ public:
 
     // Returns true when the command was accepted.
     bool on_command(double now, const I3Command& c) {
+        if (c.major == major_ && too_old(c.age)) {
+            ++stale_;
+            ++ignored_;
+            return false;
+        }
+        const double remaining = c.valid_for - (max_message_age_ > 0.0 && c.age > 0.0 ? c.age : 0.0);
         if (c.major != major_ || !autonomous_ || stopped_ || !heartbeat_fresh(now)) {
             ++ignored_;
             return false;
         }
         if ((c.request != kRequestNone && c.request != I3Target::kWalk && c.request != I3Target::kStand) ||
-            !(c.valid_for > 0.0)) {
+            !(c.valid_for > 0.0) || !(remaining > 0.0)) {
             ++ignored_;
             return false;
         }
@@ -72,10 +90,10 @@ public:
         target_.command_seq = c.seq;
         if (policy == I3Target::kWalk) {
             set_target(I3Target::kWalk, {c.vx, c.vy, c.wz}, {});
-            walk_until_ = now + c.valid_for;
+            walk_until_ = now + remaining;
         } else {
             set_target(I3Target::kStand, {}, {c.dz, c.roll, c.pitch, c.yaw});
-            pose_until_ = now + c.valid_for;
+            pose_until_ = now + remaining;
         }
         return true;
     }
@@ -102,12 +120,19 @@ public:
 
     uint32_t ignored() const { return ignored_; }
 
+    // commands and heartbeats dropped for their age
+    uint32_t stale() const { return stale_; }
+
 private:
     bool heartbeat_fresh(double now) const {
         return have_heartbeat() && now - last_heartbeat_ <= watchdog_timeout_;
     }
 
     bool have_heartbeat() const { return last_heartbeat_ > -1.0e300; }
+
+    bool too_old(double age) const {
+        return max_message_age_ > 0.0 && !(age <= max_message_age_ && age >= -max_message_age_);
+    }
 
     void set_target(uint8_t policy, const std::array<double, 3>& walk, const std::array<double, 4>& stand) {
         target_.policy = policy;
@@ -118,6 +143,7 @@ private:
 
     const uint16_t major_;
     const double watchdog_timeout_;
+    const double max_message_age_;
     bool autonomous_{false};
     bool stopped_{false};
     I3Target target_{};
@@ -127,6 +153,7 @@ private:
     uint32_t last_command_seq_{0};
     bool watchdog_tripped_{false};
     uint32_t ignored_{0};
+    uint32_t stale_{0};
 };
 
 } // namespace humanoid_controller
