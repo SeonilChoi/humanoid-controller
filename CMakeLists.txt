@@ -111,6 +111,9 @@ if(HUMANOID_CONTROLLER_TESTS)
 
     add_executable(test_foot_contact tests/test_foot_contact.cpp)
     add_test(NAME foot_contact COMMAND test_foot_contact)
+
+    add_executable(test_signal_tools tests/test_signal_tools.cpp)
+    add_test(NAME signal_tools COMMAND test_signal_tools)
 endif()
 
 # ---- ros2/: ROS 2 package, built when ROS 2 is sourced (colcon build) ---------------------------------------------

@@ -313,8 +313,8 @@ only against a made-up IMU: run `read` first and check that its output makes sen
 | L1 | All eight found and read | `ls -l /dev/iAHRS*`, then `iahrs_setup read` on each | device name per port, settings |
 | L2 | Sync output rate and dropouts | `leg_imu_log` at 10, 5 and 2 ms periods | rate, interval p50 / p99, lost, clock |
 | L3 | Control-loop timing with all eight on | `leg_imu_log` next to `loop_jitter` (J4) | `loop_jitter` result, CPU |
-| L4 | Time offset to the body IMU | both on one board, shake it, `leg_imu_log` with a yaml holding both | lag between the two gyro signals |
-| L5 | Still noise, 30 min | `leg_imu_log --seconds 1800 --out` | noise and bias per axis, temperature drift |
+| L4 | Time offset to the body IMU | both on one board, shake it, `leg_imu_log` with a yaml holding both, then `leg_imu_analyze lag` | lag between the two |
+| L5 | Still noise, 30 min | `leg_imu_log --seconds 1800 --out`, then `leg_imu_analyze noise` | mean, spread and drift per axis |
 | L6 | Tap test | tap the foot IMU's mount, `leg_imu_log --out`, then `leg_contact_check` | peak size, over-range, impacts found |
 
 ```bash
@@ -327,7 +327,19 @@ only against a made-up IMU: run `read` first and check that its output makes sen
   against `--min-rate` and `--max-gap` (set them for the period under test: 180 Hz fits a 5 ms period).
 - `leg_contact_check` reads the log, lists contact phases, impacts and slips of one IMU and gives no verdict.
 - The limits in `config/arti_h1/foot_contact.yaml` are first values. Set `still_*` from L5 and `impact_accel` from L6.
-- The lag of L4 and the analysis of L5 have no program yet: they are read from the CSV.
+- `leg_imu_analyze` works on the recorded CSV and gives numbers, no verdict:
+
+```bash
+./tools/leg_imu_analyze noise    records/legs.csv                          # L5: mean, spread, drift per axis
+./tools/leg_imu_analyze lag      records/legs.csv --a 8 --b 3              # L4: how much later index 3 is than index 8
+./tools/leg_imu_analyze spectrum records/legs.csv --index 1 --max-hz 80    # R3: largest vibration peaks
+./tools/leg_imu_analyze contact  records/legs.csv --index 3 --limits ../config/arti_h1/foot_contact.yaml \
+                                 --log <controller log>.csv --side left    # R1, R4
+./tools/leg_imu_analyze tilt     records/legs.csv --index 1 --log <controller log>.csv --joint left_knee   # R2
+```
+
+- For L4 the body IMU goes into a copy of the leg yaml as one more entry (its own index, 8 above); the controller
+  must not run then, because one program holds the body IMU's port.
 
 **With the hung robot** (needs the robot; these are the controller's normal hung tests with the leg IMUs recorded
 next to them, so the rules of those tests apply):
@@ -339,9 +351,22 @@ next to them, so the rules of those tests apply):
 | R3 | Link vibration while standing and stepping | step frequency | resonances, loose mounts |
 | R4 | Slip | foot IMU rate during contact | slips found, false alarms |
 
-R1 and R4 use `leg_imu_log` and `leg_contact_check` as above; joining the result with the controller log by time, and
-the programs for R2 and R3, are not written yet. The motor values are lined up in time with the IMUs in R2 (the motors
-have to move for that).
+Run `leg_imu_log --out` in a second terminal for the whole controller run, then `leg_imu_analyze` on its CSV and
+the controller's log (`log_file` of the robot yaml):
+
+- **Lining up the two records.** The controller log counts time from its own start; `leg_imu_analyze` finds the
+  offset by matching how much the leg moves in both (IMU turning rate against joint speeds) and prints it with a
+  match score. Start recording before the robot moves and include clear starts and stops; give `--offset` when the
+  match is weak.
+- **R1 / R4** `contact`: share of time in contact by the foot IMU and by the controller's own estimate (`contact_l`,
+  `contact_r`), how often the two agree, touchdown time differences, slip samples, and the leg's joint torques in
+  contact against swing.
+- **R2** `tilt`: move one joint slowly both ways with the links above it still. It fits the link's tilt (from the
+  IMU's gravity direction, so the heading drift does not enter) against the encoder angle: slope (1 or -1), residual,
+  and the difference between the two directions (backlash). A yaw joint cannot be checked this way.
+- **R3** `spectrum`: the largest peaks of a link IMU's acceleration, standing and stepping.
+
+These programs were tried on made-up records only; the first real records decide what they still need.
 
 **Later, not here:** a body-velocity estimate from contact, body IMU and joint angles, and that velocity as a policy
 input, are candidates for the next generation. The simulation needs the same sensor model first.

@@ -124,7 +124,7 @@ After a successful build, you will find these programs in `build/tools/` (in a c
 
 - `motor_check <motor yaml>` — opens every motor in the yaml with zero gains (nothing moves) and prints the positions
 - `imu_check <imu yaml>` — prints every IMU in the yaml (Xsens, iAHRS, several at once)
-- `leg_imu_log <imu yaml>` — records IMUs that send by themselves (iAHRS sync mode, `type: iahrs_stream`) with rate and dropout statistics; `iahrs_setup` reads / changes / restores an iAHRS's sync settings (asked-for step); `leg_contact_check` finds foot contact in a recorded log
+- `leg_imu_log <imu yaml>` — records IMUs that send by themselves (iAHRS sync mode, `type: iahrs_stream`) with rate and dropout statistics; `iahrs_setup` reads / changes / restores an iAHRS's sync settings (asked-for step); `leg_contact_check` finds foot contact in a recorded log; `leg_imu_analyze` gives noise, time lag, vibration peaks, contact and link tilt against a controller log
 - `joy_check <joy yaml>` — pad key check (buttons and sticks)
 - `comm_timeout` — motor command-timeout test (procedure on the generation branch, `tools/comm_timeout.md`)
 - `ctest --output-on-failure` — host-only tests
