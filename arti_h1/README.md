@@ -146,6 +146,15 @@ last line and exits with 0 (pass), 1 (fail) or 2 (error).
 
 Speech synthesis time and memory are measured in humanoid-behavior (`tools/speech_bench.py`, its README).
 
+**All at once, unattended.** `tools/jetson_run.sh` pulls, builds into `build/_jetson`, runs J1-J4 (and J6 when the
+body IMU is plugged in), and pushes the text output as its own branch `jetson-results-<time>`. It moves nothing, uses
+no sudo and records no sound or picture. `--no-push` keeps the results in `build/jetson_results/`; `--iahrs-read` also
+reads (does not change) the sync settings of the leg IMUs that are plugged in. The plain CMake build needs the
+`humanoid-interfaces` checkout (branch `arti-h1`) next to this repository.
+```bash
+./tools/jetson_run.sh
+```
+
 **J1 environment and devices.** Reads only (no sudo). One line per item: `OK`, `FAIL`, `WARN` or `SKIP` (part not
 plugged in). Plug in what you have, then:
 ```bash
