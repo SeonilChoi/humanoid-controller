@@ -53,11 +53,16 @@
 #include "ros2/i3_arbiter.hpp"
 #include "ros2/ros_robot_io.hpp"
 #include "arti_h1/ros_safety_io.hpp"
+#include "arti_h1/arti_h1.hpp"
+// safety_frame/frame.h (included by the two headers above) defines MODE_JOYSTICK and MODE_AUTONOMOUS as macros, and
+// RobotStatus has constants with the same names. This file uses only the message constants, so drop the macros
+// before the message header is read.
+#undef MODE_JOYSTICK
+#undef MODE_AUTONOMOUS
 #include "humanoid_interfaces/msg/heartbeat.hpp"
 #include "humanoid_interfaces/msg/joy_command.hpp"
 #include "humanoid_interfaces/msg/policy_switched.hpp"
 #include "humanoid_interfaces/msg/robot_status.hpp"
-#include "arti_h1/arti_h1.hpp"
 
 namespace humanoid_controller {
 
