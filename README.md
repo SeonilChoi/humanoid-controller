@@ -186,7 +186,7 @@ cd ~/humanoid_controller/build
 Robot code (`<robot>/`: class, nodes, launch file, tests, README) and its configs (`config/<robot>/`) are on the
 generation branches: `arti-h1`, `arti-h2`, `arti-h3`. Check out the branch for your robot.
 
-## ROS 2 (Jazzy)
+## ROS 2
 
 The repository is also the ROS 2 package `humanoid_controller` (ament_cmake). Each hardware role is a node, written
 as a component, so a launch file loads them all into one container with intra-process communication:
@@ -203,7 +203,8 @@ Each node reads the same hardware yaml as the bench tools (parameter `config_fil
 the control code is the same with and without ROS 2. Controller nodes, robot launch files and robot parameters are
 on the generation branches (`<robot>/`).
 
-Build in a colcon workspace (ROS 2 Jazzy sourced, Setup steps 1-4 done):
+Build in a colcon workspace (ROS 2 sourced, Setup steps 1-4 done). The build was last checked on ROS 2 Humble
+(Ubuntu 22.04, aarch64).
 ```bash
 mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
 ln -s ~/humanoid_controller .
@@ -211,6 +212,13 @@ cd ~/ros2_ws
 colcon build --packages-select humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 ```
+On a computer with 8 GB of memory the default parallel build runs out of memory (`c++: fatal error: Killed signal`):
+the files that use Pinocchio need about 2 GB each. Build with two jobs, one package at a time:
+```bash
+MAKEFLAGS="-j2" colcon build --executor sequential --packages-select humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
+```
+Our own libraries are static on purpose (the top-level `CMakeLists.txt` says why): a component library must not need
+a `lib*.so` of ours that is not installed.
 The Xsens libraries are built with `-fPIC` in `third_party/xspublic` so they can go into the shared component
 libraries.
 
