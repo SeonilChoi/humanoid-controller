@@ -291,8 +291,8 @@ change what the robot does.
 
 ## Leg IMU experiments
 
-Eight iAHRS IMUs sit on the legs (hip, shin, ankle, foot of each leg). The robot has no contact sensors, so these
-experiments look at whether the foot and link IMUs can tell contact, link angle and vibration. **Recording and
+Two iAHRS IMUs sit on the legs, one on each foot (index 0 left, 1 right). The robot has no contact sensors, so these
+experiments look at whether the foot IMUs can tell contact, slip and vibration. **Recording and
 offline checks only: nothing here is read by the controller, the control path or the policy input.** The body IMU
 entry in `config/arti_h1/sensor.yaml`, the request / response iAHRS driver (`type: iahrs`) and `imu_test_only` are
 unchanged.
@@ -313,22 +313,23 @@ IMU keeps these settings after power-off, so this is an asked-for step, one IMU 
 
 `0x8D` = time, acceleration, angular velocity, quaternion. The commands are from the vendor manual and were tried
 only against a made-up IMU: run `read` first and check that its output makes sense before any `apply`.
-`/dev/iAHRS4` .. `7` have no udev rule yet; add them to `requirements/udev-rules.sh` when the USB ports are known.
+`/dev/iAHRS0` must be the left foot's USB port and `/dev/iAHRS1` the right foot's: set the rules in
+`requirements/udev-rules.sh` again whenever the IMUs move to other ports.
 
 **Without the robot** (IMUs on the bench, motor power off):
 
 | # | Experiment | Command | Record |
 |---|---|---|---|
-| L1 | All eight found and read | `ls -l /dev/iAHRS*`, then `iahrs_setup read` on each | device name per port, settings |
+| L1 | Both found and read | `ls -l /dev/iAHRS*`, then `iahrs_setup read` on each | device name per port, settings |
 | L2 | Sync output rate and dropouts | `leg_imu_log` at 10, 5 and 2 ms periods | rate, interval p50 / p99, lost, clock |
-| L3 | Control-loop timing with all eight on | `leg_imu_log` next to `loop_jitter` (J4) | `loop_jitter` result, CPU |
+| L3 | Control-loop timing with both on | `leg_imu_log` next to `loop_jitter` (J4) | `loop_jitter` result, CPU |
 | L4 | Time offset to the body IMU | both on one board, shake it, `leg_imu_log` with a yaml holding both, then `leg_imu_analyze lag` | lag between the two |
 | L5 | Still noise, 30 min | `leg_imu_log --seconds 1800 --out`, then `leg_imu_analyze noise` | mean, spread and drift per axis |
 | L6 | Tap test | tap the foot IMU's mount, `leg_imu_log --out`, then `leg_contact_check` | peak size, over-range, impacts found |
 
 ```bash
 ./tools/leg_imu_log ../config/hardware/iahrs_legs.yaml --min-rate 180 --max-gap 0.05 --seconds 60 --out records/legs.csv
-./tools/leg_contact_check records/legs.csv --index 3 --limits ../config/arti_h1/foot_contact.yaml --out records/contact_left.csv
+./tools/leg_contact_check records/legs.csv --index 0 --limits ../config/arti_h1/foot_contact.yaml --out records/contact_left.csv
 ```
 
 - `leg_imu_log` prints per IMU the rate, the interval between the IMU's own time stamps, the longest gap, the samples
@@ -340,14 +341,16 @@ only against a made-up IMU: run `read` first and check that its output makes sen
 
 ```bash
 ./tools/leg_imu_analyze noise    records/legs.csv                          # L5: mean, spread, drift per axis
-./tools/leg_imu_analyze lag      records/legs.csv --a 8 --b 3              # L4: how much later index 3 is than index 8
-./tools/leg_imu_analyze spectrum records/legs.csv --index 1 --max-hz 80    # R3: largest vibration peaks
-./tools/leg_imu_analyze contact  records/legs.csv --index 3 --limits ../config/arti_h1/foot_contact.yaml \
+./tools/leg_imu_analyze lag      records/legs.csv --a 2 --b 0              # L4: how much later index 0 is than index 2
+./tools/leg_imu_analyze spectrum records/legs.csv --index 0 --max-hz 80    # R3: largest vibration peaks
+./tools/leg_imu_analyze contact  records/legs.csv --index 0 --limits ../config/arti_h1/foot_contact.yaml \
                                  --log <controller log>.csv --side left    # R1, R4
-./tools/leg_imu_analyze tilt     records/legs.csv --index 1 --log <controller log>.csv --joint left_knee   # R2
 ```
 
-- For L4 the body IMU goes into a copy of the leg yaml as one more entry (its own index, 8 above); the controller
+- `leg_imu_analyze tilt` (link tilt against an encoder angle) stays in the tool for an IMU fixed to a link for a
+  one-off zero-offset check; the robot carries no link IMU.
+
+- For L4 the body IMU goes into a copy of the leg yaml as one more entry (its own index, 2 above); the controller
   must not run then, because one program holds the body IMU's port.
 
 **With the hung robot** (needs the robot; these are the controller's normal hung tests with the leg IMUs recorded
@@ -356,8 +359,7 @@ next to them, so the rules of those tests apply):
 | # | Experiment | Compare with | Looks for |
 |---|---|---|---|
 | R1 | Foot contact from the foot IMU while stepping | gait clock, motor currents (controller log) | contact phases match the gait |
-| R2 | Link tilt from each link IMU | encoder angles | zero offsets, backlash |
-| R3 | Link vibration while standing and stepping | step frequency | resonances, loose mounts |
+| R3 | Foot vibration while standing and stepping | step frequency | resonances, loose mounts |
 | R4 | Slip | foot IMU rate during contact | slips found, false alarms |
 
 Run `leg_imu_log --out` in a second terminal for the whole controller run, then `leg_imu_analyze` on its CSV and
@@ -370,10 +372,7 @@ the controller's log (`log_file` of the robot yaml):
 - **R1 / R4** `contact`: share of time in contact by the foot IMU and by the controller's own estimate (`contact_l`,
   `contact_r`), how often the two agree, touchdown time differences, slip samples, and the leg's joint torques in
   contact against swing.
-- **R2** `tilt`: move one joint slowly both ways with the links above it still. It fits the link's tilt (from the
-  IMU's gravity direction, so the heading drift does not enter) against the encoder angle: slope (1 or -1), residual,
-  and the difference between the two directions (backlash). A yaw joint cannot be checked this way.
-- **R3** `spectrum`: the largest peaks of a link IMU's acceleration, standing and stepping.
+- **R3** `spectrum`: the largest peaks of a foot IMU's acceleration, standing and stepping.
 
 These programs were tried on made-up records only; the first real records decide what they still need.
 

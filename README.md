@@ -152,7 +152,7 @@ The iAHRS output uses the Xsens units and axes (quaternion w x y z, rad/s, m/s^2
 One iAHRS update polls `q`, `g`, `a` (and `t` every 100th update) and takes about 11 ms at 115200 baud,
 so use `period: 10000` or more. The driver reopens the port after an unplug.
 The CP2102 adapters of the iAHRS all report serial `0001`, so the udev rules name them by USB port
-(`/dev/iAHRS0` = port 1-1.2, `/dev/iAHRS1` = port 1-1.3, `/dev/iAHRS2` = port 1-1.1, `/dev/iAHRS3` = port 1-1.4). Keep each IMU on its port, or edit `KERNELS` in
+(the port of each `/dev/iAHRS<n>` is listed in `requirements/udev-rules.sh`). Keep each IMU on its port, or edit `KERNELS` in
 `requirements/udev-rules.sh` (`udevadm info -q property -n /dev/ttyUSBx | grep ID_PATH`).
 
 ### Joystick test

@@ -1,22 +1,17 @@
-# Eight leg iAHRS IMUs in sync mode (type iahrs_stream: the IMU sends by itself, the driver only listens).
+# Two foot iAHRS IMUs in sync mode (type iahrs_stream: the IMU sends by itself, the driver only listens).
+# The robot carries only these two leg IMUs, one on each foot.
 # For recording (tools/leg_imu_log); no controller reads this file, and nothing here reaches the control path.
 #
 # Before use, each IMU must be set to send on its USB port with this baud rate and data mask (tools/iahrs_setup;
-# that writes settings the IMU keeps, so it is an asked-for step). /dev/iAHRS4 .. 7 have no udev rule yet
-# (requirements/udev-rules.sh names the IMUs by USB port): add them once the ports on the robot are known.
+# that writes settings the IMU keeps, so it is an asked-for step).
+# requirements/udev-rules.sh names the IMUs by USB port: /dev/iAHRS0 must be the left foot's port and /dev/iAHRS1 the
+# right foot's. Set the rules again whenever the IMUs move to other ports.
 #
-# index -> place on the robot (fill in when the IMUs are mounted):
-#   0 left hip    1 left shin    2 left ankle    3 left foot
-#   4 right hip   5 right shin   6 right ankle   7 right foot
+# index -> place on the robot:
+#   0 left foot    1 right foot
 #
 # period (microseconds) is how often the port is read, not the IMU's output period.
 # sync_data 0x8D = time, acceleration, angular velocity, quaternion.
 sensors:
   - {index: 0, sensor: imu, type: iahrs_stream, device: /dev/iAHRS0, baudrate: 921600, period: 2000, sync_data: 0x8D}
   - {index: 1, sensor: imu, type: iahrs_stream, device: /dev/iAHRS1, baudrate: 921600, period: 2000, sync_data: 0x8D}
-  - {index: 2, sensor: imu, type: iahrs_stream, device: /dev/iAHRS2, baudrate: 921600, period: 2000, sync_data: 0x8D}
-  - {index: 3, sensor: imu, type: iahrs_stream, device: /dev/iAHRS3, baudrate: 921600, period: 2000, sync_data: 0x8D}
-  - {index: 4, sensor: imu, type: iahrs_stream, device: /dev/iAHRS4, baudrate: 921600, period: 2000, sync_data: 0x8D}
-  - {index: 5, sensor: imu, type: iahrs_stream, device: /dev/iAHRS5, baudrate: 921600, period: 2000, sync_data: 0x8D}
-  - {index: 6, sensor: imu, type: iahrs_stream, device: /dev/iAHRS6, baudrate: 921600, period: 2000, sync_data: 0x8D}
-  - {index: 7, sensor: imu, type: iahrs_stream, device: /dev/iAHRS7, baudrate: 921600, period: 2000, sync_data: 0x8D}
