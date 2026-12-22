@@ -27,11 +27,13 @@ endif()
 add_library(safety_proto INTERFACE)
 target_link_libraries(safety_proto INTERFACE ${SAFETY_FRAME_TARGET})
 
-add_library(safety hardware/safety/safety_link.cpp)
+# STATIC on purpose: the ROS 2 packages found before this file turn BUILD_SHARED_LIBS on, and a shared libsafety /
+# libarti_h1 is not installed, so the component libraries could not be loaded.
+add_library(safety STATIC hardware/safety/safety_link.cpp)
 target_link_libraries(safety PUBLIC safety_proto yaml-cpp Threads::Threads)
 
 # ---- robot class ----------------------------------------------------------------------------------------------------
-add_library(arti_h1
+add_library(arti_h1 STATIC
     arti_h1/arti_h1.cpp
     arti_h1/observation.cpp
     arti_h1/mode.cpp
