@@ -26,12 +26,14 @@ if(HUMANOID_CONTROLLER_TESTS)
     enable_testing()
 endif()
 
+# Our libraries are STATIC on purpose: the ROS 2 packages turn BUILD_SHARED_LIBS on (kept in the CMake cache), and
+# shared copies are not installed, so the component libraries could not be loaded.
 # ---- hardware/: motor bus, IMUs, pad --------------------------------------------------------------------------------
 
-add_library(motor hardware/motor/motor_manager.cpp)
+add_library(motor STATIC hardware/motor/motor_manager.cpp)
 target_link_libraries(motor PRIVATE yaml-cpp Threads::Threads)
 
-add_library(joy
+add_library(joy STATIC
     hardware/joy/joy_handler.cpp
     hardware/joy/f710.cpp
     hardware/joy/dualsense.cpp
@@ -46,7 +48,7 @@ add_custom_target(xspublic_build
     WORKING_DIRECTORY ${XSPUBLIC_DIR}
 )
 
-add_library(imu
+add_library(imu STATIC
     hardware/imu/sensor_manager.cpp
     hardware/imu/xsens_mti.cpp
     hardware/imu/iahrs.cpp
@@ -67,7 +69,7 @@ target_link_libraries(imu PUBLIC
 find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h HINTS $ENV{HOME}/.local/include)
 find_library(ONNXRUNTIME_LIB onnxruntime HINTS $ENV{HOME}/.local/lib)
 
-add_library(onnx_policy policy/onnx_policy.cpp)
+add_library(onnx_policy STATIC policy/onnx_policy.cpp)
 target_include_directories(onnx_policy PUBLIC ${ONNXRUNTIME_INCLUDE_DIR})
 target_link_libraries(onnx_policy PUBLIC yaml-cpp ${ONNXRUNTIME_LIB})
 
