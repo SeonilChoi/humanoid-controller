@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Stable /dev names and permissions for the robot PC (Jetson Orin, layout of 2026-12-22):
-#   /dev/CANable, /dev/Unitree, /dev/Xsens, /dev/iAHRS0..7 (+ lowercase /dev/iahrs0..7), /dev/gemini0_depth|color,
+#   /dev/CANable, /dev/Unitree, /dev/Xsens, /dev/iAHRS0..1 (+ lowercase /dev/iahrs0..1), /dev/gemini0_depth|color,
 #   ALSA card "respeaker" (hw:respeaker), F710 over libusb, and the Unitree L2 lidar on eno1 (192.168.1.2/24).
 cat << 'EOF' | sudo tee /etc/udev/rules.d/99-humanoid-controller.rules
 ACTION=="add", KERNEL=="ttyACM*", SUBSYSTEM=="tty", ATTRS{idVendor}=="16d0", ATTRS{idProduct}=="117e", ATTRS{serial}=="2061317B5230", MODE="0666", SYMLINK+="CANable"
@@ -10,17 +10,11 @@ KERNEL=="ttyUSB*", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6014", ATTRS{seri
 KERNEL=="ttyUSB*", ATTRS{idVendor}=="2639", MODE="0666", SYMLINK+="Xsens"
 ACTION=="add", SUBSYSTEM=="usb-serial", ATTR{latency_timer}="1"
 
-# iAHRS IMUs (CP2102, all with serial 0001): named by USB port, so keep each IMU on its port.
-# Ports of the Jetson hub tree: 1-2.4.x = hub B (2.4.4 its sub-hub), 1-2.2.x = hub A (2.2.4 its sub-hub, with the camera).
+# iAHRS IMUs x2 (CP2102, both with serial 0001): named by USB port, so keep each IMU on its port.
+# Ports of the Jetson hub tree: 1-2.4.1 and 1-2.4.2 (hub B).
 # Check a port with: udevadm info -q property -n /dev/ttyUSBx | grep ID_PATH
 KERNEL=="ttyUSB*", KERNELS=="1-2.4.1", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS0 iahrs0"
 KERNEL=="ttyUSB*", KERNELS=="1-2.4.2", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS1 iahrs1"
-KERNEL=="ttyUSB*", KERNELS=="1-2.4.3", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS2 iahrs2"
-KERNEL=="ttyUSB*", KERNELS=="1-2.4.4.1", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS3 iahrs3"
-KERNEL=="ttyUSB*", KERNELS=="1-2.2.1", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS4 iahrs4"
-KERNEL=="ttyUSB*", KERNELS=="1-2.2.2", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS5 iahrs5"
-KERNEL=="ttyUSB*", KERNELS=="1-2.2.3", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS6 iahrs6"
-KERNEL=="ttyUSB*", KERNELS=="1-2.2.4.1", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", SYMLINK+="iAHRS7 iahrs7"
 
 # Logitech F710 receiver, XInput mode (switch on X): read with libusb, no kernel driver.
 SUBSYSTEM=="usb", ATTR{idVendor}=="046d", ATTR{idProduct}=="c21f", MODE="0666"
@@ -47,7 +41,7 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 sleep 1
 
-for dev in /dev/Unitree /dev/CANable /dev/Xsens /dev/esp32_safety /dev/iAHRS{0..7}; do
+for dev in /dev/Unitree /dev/CANable /dev/Xsens /dev/esp32_safety /dev/iAHRS{0..1}; do
     if [[ -e "$dev" ]]; then
         sudo chmod 777 "$dev"
     fi
