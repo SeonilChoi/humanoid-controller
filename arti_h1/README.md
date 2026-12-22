@@ -28,10 +28,14 @@ to the hardware nodes and the ESP32 safety link node (`humanoid_controller::Safe
 one container (`arti_h1/arti_h1.launch.py`, parameters `config/arti_h1/ros2.yaml`, robot yaml
 `config/arti_h1/robot_olaf.yaml`). The control loop runs in the node's own thread (steady clock,
 `policy.control_dt`, 50 Hz); the ESP32 heartbeat counter advances only from that loop. `humanoid_interfaces`
-(humanoid-interfaces/ros2/humanoid_interfaces) must be in the same colcon workspace.
+must be in the same colcon workspace: link the whole humanoid-interfaces checkout (branch `arti-h1`) into `src/`,
+colcon finds the package in `ros2/humanoid_interfaces`.
 
+The Jetson runs ROS 2 Humble (Ubuntu 22.04) and has 8 GB of memory, so build with two jobs, one package at a time
+(the default parallel build is killed for lack of memory):
 ```bash
-cd ~/ros2_ws && colcon build --packages-up-to humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
+ln -s ~/humanoid-interfaces ~/ros2_ws/src/humanoid-interfaces      # once
+cd ~/ros2_ws && MAKEFLAGS="-j2" colcon build --executor sequential --packages-up-to humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 cd ~/humanoid_controller/build      # relative paths in the yaml files resolve from here
 ros2 launch humanoid_controller arti_h1.launch.py              # starts STAND; pad cross = WALK, circle = STAND
@@ -134,7 +138,7 @@ last line and exits with 0 (pass), 1 (fail) or 2 (error).
 | # | Experiment | Parts | Command | Pass |
 |---|---|---|---|---|
 | J1 | Environment, devices | Jetson, USB parts | `../tools/jetson_check.sh` | `0 failed` |
-| J2 | Build, host tests | Jetson | `colcon build`, `ctest` | build ends, all tests pass |
+| J2 | Build, host tests | Jetson | `colcon build` (two jobs), `ctest` | build ends, all tests pass |
 | J3 | Policy inference time | Jetson | `./tools/policy_bench` | slowest update < control period |
 | J4 | Control-loop timing | Jetson | `./tools/loop_jitter` | 0 missed periods, 0 stalls |
 | J5 | Same, while speaking | Jetson | `loop_jitter` + `speech_bench.py --loop` | as J4 |
@@ -150,7 +154,9 @@ Speech synthesis time and memory are measured in humanoid-behavior (`tools/speec
 body IMU is plugged in), and pushes the text output as its own branch `jetson-results-<time>`. It moves nothing, uses
 no sudo and records no sound or picture. `--no-push` keeps the results in `build/jetson_results/`; `--iahrs-read` also
 reads (does not change) the sync settings of the leg IMUs that are plugged in. The plain CMake build needs the
-`humanoid-interfaces` checkout (branch `arti-h1`) next to this repository.
+`humanoid-interfaces` checkout (branch `arti-h1`) next to this repository. **It builds without ROS 2**
+(`-DHUMANOID_CONTROLLER_ROS2=OFF`), so the ROS 2 nodes are not compiled by it: check those with the colcon build of
+J2 and one start with `imu_test_only:=true` (opens no motor bus, pad or safety link).
 ```bash
 ./tools/jetson_run.sh
 ```
@@ -168,7 +174,7 @@ Runtime, ROS 2), the `slcan` / `gs_usb` modules, the CAN interface of `motor.yam
 
 **J2 build and host tests.**
 ```bash
-cd ~/ros2_ws && colcon build --packages-up-to humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
+cd ~/ros2_ws && MAKEFLAGS="-j2" colcon build --executor sequential --packages-up-to humanoid_controller --cmake-args -DCMAKE_BUILD_TYPE=Release
 cd build/humanoid_controller && ctest --output-on-failure
 python3 ~/humanoid_controller/tests/test_i3_link_check.py
 ```
@@ -188,7 +194,12 @@ stand    79      ...       ...       ...       ...       ...   PASS
 Pass: `max_ms` of both models is under the control period (`policy.control_dt`, 20 ms). Write down `p99_ms`.
 
 **J4 control-loop timing.** Runs the 50 Hz control loop (one walking-policy update per tick) and the 600 Hz servo
-loop the way the controller schedules them, with no hardware, for 60 s.
+loop the way the controller schedules them, with no hardware, for 60 s. Set the CPU governor to `performance` first
+(J1 prints it): with `schedutil` the servo loop was late by up to 4.6 ms and missed periods while other work ran;
+with `performance` its worst lateness was 0.35 ms. The setting is lost at a reboot.
+```bash
+echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor
+```
 ```bash
 tegrastats --interval 1000 --logfile tegrastats_idle.log &     # temperature and power next to it
 ./tools/loop_jitter ../config/arti_h1/robot_olaf.yaml ../config/arti_h1/safety_link.yaml --out loop_idle.csv
