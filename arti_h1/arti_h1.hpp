@@ -64,10 +64,10 @@ public:
     void shutdown_servo();
 
     // Home-offset check (parameter no_torque): after homing (initialize()) every leg motor gets kp 0 (policy kd only,
-    // so the legs are limp but damped). Put the robot on the jig so that every joint sits at its zero (URDF zero = the
-    // pose the jig is built for). update_limp_stats() averages each joint reading every control step (~2 s window);
-    // print_limp_report() prints the reading, the left / right difference and, per motor, the homing_offset that would
-    // make the jig pose read 0 (offset - reading).
+    // so the legs are limp but damped). Put the robot on the jig. The jig holds the pose policy.jig_pose (not the joint
+    // zero: -25 / +50 / +25 deg on hip_pitch / knee / ankle_pitch). update_limp_stats() averages each joint reading
+    // every control step (~2 s window); print_limp_report() prints the reading, its error against the jig pose, the
+    // left / right difference and, per motor, the homing_offset that would remove the error (offset - error).
     void set_no_torque();
 
     void update_limp_stats();
@@ -264,6 +264,7 @@ private:
     bool no_torque_{false};
 
     std::array<double, 12> limp_mean_pos_{};   // policy order, EMA of the joint positions while the legs are limp
+    std::array<double, 12> jig_pose_{};        // policy order, joint readings expected on the jig (policy.jig_pose)
 
     bool limp_stats_init_{false};
 

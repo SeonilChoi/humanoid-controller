@@ -75,11 +75,17 @@ link, 4 joystick, 8 IMU hold, 16 emergency stop, 32 ToF protective stop. A link 
 homing.
 
 **Home-offset check on the jig** (`no_torque:=true`): the robot homes as usual (keep it in the air), then **every leg
-motor goes limp** (kp 0, damping only; no policy). **Support the robot**, put it on the jig so that every joint sits at
-its zero (URDF zero), and keep it still. Every 0.5 s it prints, per joint, the ~2 s average reading (should be 0 on the
-jig), the motor id, its homing_offset now -> suggested (offset - reading), and right - left per joint pair. Copy the
-suggestions into motor.yaml once the numbers are steady, then home again and re-check (the readings should be near
-0). Ctrl+C stops.
+motor goes limp** (kp 0, damping only; no policy). **Support the robot**, put it on the jig and keep it still. The jig
+holds the -20/40/-20 deg pose, and the joint zero is the -45/90/-45 deg pose of the training model, so on the jig
+hip_pitch / knee / ankle_pitch read **-25 / +50 / +25 deg** and the other joints 0 (`policy.jig_pose` in the robot
+yaml). Every 0.5 s it prints, per joint, the ~2 s average reading, the jig value, the error (reading - jig, should be
+0), the motor id, its homing_offset now -> suggested (offset - error), and right - left per joint pair. Copy the
+suggestions into motor.yaml once the numbers are steady, then home again and re-check (the errors should be near 0).
+Ctrl+C stops.
+
+**Joint zero and the policy files**: the ONNX files output joint targets (`q_des`), so they carry the default pose and
+the joint limits of the model they were exported from. Never run a policy exported for another joint zero: check
+`policy.default_pose` against the export before the first run, and start on the hanger.
 
 **IMU test without motors** (`imu_test_only:=true`): only the imu node and the controller run (no motor bus, pad or
 safety link). Every IMU in the robot yaml `sensors` list is logged at `policy.control_dt` to

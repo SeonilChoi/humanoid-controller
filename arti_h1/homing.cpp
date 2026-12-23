@@ -292,8 +292,9 @@ void robot::ArtiH1::set_no_torque() {
     motor_io_->write(motor_command_);
     no_torque_ = true;
     limp_stats_init_ = false;
-    std::cout << "[ArtiH1] no_torque: all leg motors kp 0 (damping only). Put the robot on the jig with every joint at"
-                 " its zero; copy the suggested homing_offset into motor.yaml once the numbers are steady." << std::endl;
+    std::cout << "[ArtiH1] no_torque: all leg motors kp 0 (damping only). Put the robot on the jig (pose policy.jig_pose,"
+                 " not the joint zero); copy the suggested homing_offset into motor.yaml once the numbers are steady."
+              << std::endl;
 }
 
 void robot::ArtiH1::update_limp_stats() {
@@ -310,16 +311,18 @@ void robot::ArtiH1::update_limp_stats() {
 void robot::ArtiH1::print_limp_report() const {
     if (!no_torque_ || !limp_stats_init_) return;
     constexpr double DEG = 180.0 / PI;
-    std::printf("\n[no-torque] ~2 s averages; jig pose = joint zero (reading should be 0)\n");
-    std::printf("[no-torque] joint         reading(deg)  motor id  homing_offset now -> suggested   | right-left(deg)\n");
+    std::printf("\n[no-torque] ~2 s averages; error = reading - jig pose (should be 0)\n");
+    std::printf("[no-torque] joint         reading(deg)  jig(deg)  error(deg)  motor id  homing_offset now -> suggested"
+                "   | right-left(deg)\n");
     // policy order is (left, right) pairs: hip_yaw, hip_roll, hip_pitch, knee, ankle_pitch, ankle_roll
     // after homing the reading is raw - (raw_at_stopper - homing_offset): a reading too high by e needs offset - e
     for (std::size_t i = 0; i < NUM_JOINTS; ++i) {
         const double q = limp_mean_pos_[i];
+        const double error = q - jig_pose_[i];
         const auto motor_index = joint_id_to_motor_index_.at(kinematics_->joint_id(kPolicyJointNames[i]));
         const double offset = motor_io_->homing(motor_index).offset;
-        std::printf("[no-torque]   %-18s %+8.2f      %2d        %+.4f -> %+.4f", kPolicyJointNames[i], q * DEG,
-                    static_cast<int>(motor_index) + 1, offset, offset - q);
+        std::printf("[no-torque]   %-18s %+8.2f   %+8.2f   %+8.2f      %2d        %+.4f -> %+.4f", kPolicyJointNames[i],
+                    q * DEG, jig_pose_[i] * DEG, error * DEG, static_cast<int>(motor_index) + 1, offset, offset - error);
         if (i % 2 == 1) std::printf("   | %+8.2f", (q - limp_mean_pos_[i - 1]) * DEG);
         std::printf("\n");
     }

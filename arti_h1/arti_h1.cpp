@@ -62,6 +62,8 @@ robot::ArtiH1::ArtiH1(const std::string& config_file, const std::string& model_f
     const YAML::Node policy = YAML::LoadFile(config_file)["policy"];
     if (!policy) throw std::runtime_error("[ArtiH1::ArtiH1] robot yaml has no 'policy' section.");
     default_pose_ = read_array<NUM_JOINTS>(policy, "default_pose");
+    // joint readings on the jig (no_torque report); zeros when the jig holds the joint zero pose
+    if (policy["jig_pose"]) jig_pose_ = read_array<NUM_JOINTS>(policy, "jig_pose");
     // the Olaf walk / stand policies are the only ones this controller runs
     if (!policy["observation"] || policy["observation"].as<std::string>() != "olaf") {
         throw std::runtime_error("[ArtiH1::ArtiH1] robot yaml policy.observation must be 'olaf'.");

@@ -136,11 +136,12 @@ each policy's control input g** instead of joint targets. Keep this structure wh
 
 | Key | Value | Must match |
 |---|---|---|
-| `model_file` | `agent_olaf_walk_smooth_480000.onnx` (the only walking ONNX kept in the repo) | — |
-| `olaf.stand_model_file` | `agent_olaf_stand_smooth_72000.onnx` (stand_07; the only standing ONNX kept) | — |
+| `model_file` | `agent_olaf_walk_19.onnx` (walk_19, −45/90/−45 zero; the old `agent_olaf_walk_smooth_480000.onnx` is for the −20/40/−20 zero and must not be used) | the joint zero of the config |
+| `olaf.stand_model_file` | `agent_olaf_stand_stage8.onnx` (stand stage 8, −45/90/−45 zero; `agent_olaf_stand_smooth_72000.onnx` is for the old zero) | the joint zero of the config |
 | `olaf.walk_keys_file` | `olaf_walk_keys.yaml` | `export_onnx.py --keys_out` (reference clip keys) |
 | `policy.control_dt` | 0.02 | decimation 12 at 600 Hz |
-| `policy.default_pose` | standing pose (hip_pitch 0.33555, knee −0.67109, ankle_pitch −0.33555) | env init joint_pos |
+| `policy.default_pose` | standing pose (hip_pitch −0.10078, knee 0.20157, ankle_pitch 0.10078; −45/90/−45 joint zero) | env init joint_pos, and the ONNX export |
+| `policy.jig_pose` | readings on the jig (hip_pitch −25, knee +50, ankle_pitch +25 deg) | the jig (−20/40/−20 pose) |
 | `olaf.action_scale` | [0.3 ×4, 0.7, 0.7, 0.8, 0.8, 0.6, 0.6, 0.35, 0.35] | `OLAF_ACTION_SCALE` |
 | `olaf.walk_period`, `walk_start_phase` | 0.8 s, 0.92 | reference period, `walk_start_phase` |
 | `olaf.path_max_distance`, `path_max_yaw`, `stand_path_tau` | 0.10 m, 0.35 rad, 0.5 s | same names in the cfg |
