@@ -177,7 +177,7 @@
 </link>
 
 <joint name="left_ankle_roll" type="revolute">
-    <origin xyz="0.0255 -0.0033 -0.06" rpy="0 0 0" />
+    <origin xyz="0.0255 0.0033 -0.06" rpy="0 0 0" />
     <parent link="left_foot_rotation" />
     <child link="left_foot_link" />
     <axis xyz="1 0 0"/>
@@ -360,7 +360,7 @@
 </link>
 
 <joint name="right_ankle_roll" type="revolute">
-    <origin xyz="0.0255 -0.0033 -0.06" rpy="0 0 0" />
+    <origin xyz="0.0255 0.0033 -0.06" rpy="0 0 0" />
     <parent link="right_foot_rotation" />
     <child link="right_foot_link" />
     <axis xyz="1 0 0"/>
