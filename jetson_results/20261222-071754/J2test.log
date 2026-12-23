@@ -1,0 +1,23 @@
+Test project ~/humanoid/humanoid-controller/build/_jetson
+    Start 1: i3_arbiter
+1/9 Test #1: i3_arbiter .......................   Passed    0.00 sec
+    Start 2: iahrs_sync
+2/9 Test #2: iahrs_sync .......................   Passed    0.00 sec
+    Start 3: iahrs_stream
+3/9 Test #3: iahrs_stream .....................   Passed    1.67 sec
+    Start 4: stream_stats
+4/9 Test #4: stream_stats .....................   Passed    0.00 sec
+    Start 5: foot_contact
+5/9 Test #5: foot_contact .....................   Passed    0.00 sec
+    Start 6: signal_tools
+6/9 Test #6: signal_tools .....................   Passed    0.24 sec
+    Start 7: safety_frame
+7/9 Test #7: safety_frame .....................   Passed    0.00 sec
+    Start 8: safety_logic
+8/9 Test #8: safety_logic .....................   Passed    0.00 sec
+    Start 9: timing_stats
+9/9 Test #9: timing_stats .....................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 9
+
+Total Test time (real) =   1.94 sec

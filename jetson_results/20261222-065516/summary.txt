@@ -1,0 +1,15 @@
+jetson_run 20261222-065516 (UTC)
+commit e94714773f6faa3bb36639e05582ef42b5866624 arti-h1
+humanoid-interfaces 2465d90cc9d45d994a2d32b8dfb26a4fc72ac302
+
+step     result last line
+env      DONE   l4t:      # R36 (release), REVISION: 4.7, GCID: 42132812, BOARD: generic, EABI: aarch64, DATE: Thu Sep 18 22:54:44 UTC 2025
+J1       PASS   0 failed, 4 warnings
+J2cfg    PASS   -- Build files have been written to: ~/humanoid/humanoid-controller/build/_jetson
+J2build  PASS   [100%] Built target arti_h1
+J2test   PASS   Total Test time (real) =   1.93 sec
+J2py     PASS   test_i3_link_check: 0 failed
+J3       PASS   PASS: slowest update is under the control period (20.0 ms)
+J4       PASS   PASS: control loop missed 0 periods, 0 stalls over 60 ms
+J6       PASS   PASS: longest time without a new sample is under 200 ms
+iahrs    SKIP   not asked for (--iahrs-read)

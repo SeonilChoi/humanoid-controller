@@ -1,0 +1,6 @@
+policy_bench: 5000 runs after 200 warm-up runs, control period 20.0 ms
+model   obs   load_ms   mean_ms    p50_ms    p99_ms    max_ms  result
+walk     80       5.7     0.154     0.153     0.175     0.287  PASS
+stand    79       5.6     0.152     0.152     0.175     0.208  PASS
+samples: ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/policy_bench.csv
+PASS: slowest update is under the control period (20.0 ms)

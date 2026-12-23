@@ -1,0 +1,8 @@
+loop_jitter: 60 s, control 20.0 ms (with the walking policy), servo 1.667 ms, stall limit 60 ms
+
+loop       ticks period_ms late_mean  late_p99  late_max   gap_max  missed  stalls
+control     3000    20.000     0.065     0.077     0.087    20.017       0       0
+servo      36000     1.667     0.066     0.083     0.357     1.934       0       0
+policy update: mean 0.347 ms, p99 0.402 ms, max 0.536 ms
+ticks: ~/humanoid/humanoid-controller/build/jetson_results/20261222-071754/loop_idle.csv
+PASS: control loop missed 0 periods, 0 stalls over 60 ms

@@ -1,0 +1,5 @@
+imu_rate: 1 IMU(s), 60 s, gap limit 200 ms (policy.imu_stale_time)
+
+imu     samples   rate_hz  gap_p99_ms  gap_max_ms     tail_ms  result
+0          5996      99.9       12.00       13.00        1.00  PASS
+PASS: longest time without a new sample is under 200 ms

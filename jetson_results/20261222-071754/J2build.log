@@ -1,0 +1,61 @@
+Consolidate compiler generated dependencies of target test_i3_arbiter
+Consolidate compiler generated dependencies of target onnx_policy
+Consolidate compiler generated dependencies of target test_iahrs_sync
+Consolidate compiler generated dependencies of target motor
+Consolidate compiler generated dependencies of target joy
+[  2%] Built target test_i3_arbiter
+make[3]: warning: jobserver unavailable: using -j1.  Add '+' to parent make rule.
+[  7%] Built target onnx_policy
+[  8%] Built target motor
+[ 14%] Built target joy
+[ 17%] Built target test_iahrs_sync
+make[3]: Circular libxscommon <- libxscommon dependency dropped.
+Consolidate compiler generated dependencies of target test_foot_contact
+Consolidate compiler generated dependencies of target test_stream_stats
+Consolidate compiler generated dependencies of target safety_frame
+Consolidate compiler generated dependencies of target test_iahrs_stream
+Consolidate compiler generated dependencies of target test_signal_tools
+[ 17%] Built target xspublic_build
+[ 30%] Built target safety_frame
+[ 30%] Built target test_stream_stats
+[ 32%] Built target test_iahrs_stream
+[ 32%] Built target test_signal_tools
+[ 32%] Built target test_foot_contact
+Consolidate compiler generated dependencies of target test_timing_stats
+Consolidate compiler generated dependencies of target test_safety_frame
+Consolidate compiler generated dependencies of target test_safety_logic
+Consolidate compiler generated dependencies of target safety
+Consolidate compiler generated dependencies of target test_olaf_parity
+Consolidate compiler generated dependencies of target imu
+[ 35%] Built target test_timing_stats
+[ 40%] Built target test_safety_logic
+[ 41%] Built target test_safety_frame
+[ 47%] Built target safety
+[ 47%] Built target test_olaf_parity
+[ 54%] Built target imu
+Consolidate compiler generated dependencies of target joy_check
+Consolidate compiler generated dependencies of target imu_check
+Consolidate compiler generated dependencies of target iahrs_setup
+Consolidate compiler generated dependencies of target leg_contact_check
+Consolidate compiler generated dependencies of target imu_rate
+Consolidate compiler generated dependencies of target comm_timeout
+[ 68%] Built target imu_check
+[ 68%] Built target iahrs_setup
+[ 68%] Built target leg_contact_check
+[ 71%] Built target comm_timeout
+[ 71%] Built target imu_rate
+[ 71%] Built target joy_check
+Consolidate compiler generated dependencies of target policy_bench
+Consolidate compiler generated dependencies of target leg_imu_log
+Consolidate compiler generated dependencies of target leg_imu_analyze
+Consolidate compiler generated dependencies of target motor_check
+Consolidate compiler generated dependencies of target loop_jitter
+Consolidate compiler generated dependencies of target sysid
+[ 88%] Built target leg_imu_log
+[ 88%] Built target motor_check
+[ 88%] Built target policy_bench
+[ 88%] Built target sysid
+[ 88%] Built target loop_jitter
+[ 88%] Built target leg_imu_analyze
+Consolidate compiler generated dependencies of target arti_h1
+[100%] Built target arti_h1

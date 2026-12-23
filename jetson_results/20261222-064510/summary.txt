@@ -1,0 +1,22 @@
+jetson_run 20261222-064510 (UTC)
+commit e94714773f6faa3bb36639e05582ef42b5866624 arti-h1
+humanoid-interfaces 2465d90cc9d45d994a2d32b8dfb26a4fc72ac302
+
+step     result last line
+env      DONE   l4t:      # R36 (release), REVISION: 4.7, GCID: 42132812, BOARD: generic, EABI: aarch64, DATE: Thu Sep 18 22:54:44 UTC 2025
+J1       FAIL(1) 1 failed, 5 warnings
+J2cfg    PASS   -- Build files have been written to: ~/humanoid/humanoid-controller/build/_jetson
+J2build  PASS   [100%] Built target arti_h1
+J2test   PASS   Total Test time (real) =   1.94 sec
+J2py     PASS   test_i3_link_check: 0 failed
+J3       PASS   PASS: slowest update is under the control period (20.0 ms)
+J4       PASS   PASS: control loop missed 0 periods, 0 stalls over 60 ms
+J6       PASS   PASS: longest time without a new sample is under 200 ms
+iAHRS0   PASS   recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS0_before.txt
+iAHRS1   PASS   recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS1_before.txt
+iAHRS2   PASS   recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS2_before.txt
+iAHRS3   PASS   recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS3_before.txt
+iAHRS4   PASS   recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS4_before.txt
+iAHRS5   PASS   recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS5_before.txt
+iAHRS6   PASS   recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS6_before.txt
+iAHRS7   PASS   recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS7_before.txt

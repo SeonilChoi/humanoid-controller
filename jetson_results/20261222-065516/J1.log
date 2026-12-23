@@ -1,0 +1,46 @@
+
+== computer
+OK    kernel                       Linux 5.15.148-tegra aarch64
+OK    L4T                          # R36 (release), REVISION: 4.7, GCID: 42132812, BOARD: gener
+OK    model                        NVIDIA Jetson Orin Nano Engineering Reference Developer Kit Super
+OK    cpus                         6 online
+OK    memory                       7.4 GB total, 5.3 GB free
+OK    disk (~)          396 GB free
+WARN  cpu governor                 schedutil (timing tests are steadier with performance)
+OK    power mode                   NV Power Mode: MAXN_SUPER
+OK    temperature                  47 C (hottest zone)
+
+== build environment (README Setup)
+OK    g++                          g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+OK    cmake                        cmake version 3.22.1
+OK    make                         GNU Make 4.3
+OK    git                          git version 2.34.1
+OK    pkg-config                   0.29.2
+OK    yaml-cpp                     0.7.0
+OK    eigen3                       3.4.0
+OK    libusb-1.0                   1.0.25
+OK    pinocchio                    ~/.local
+OK    onnxruntime                  in ~/.local
+WARN  LD_LIBRARY_PATH              ~/.local/lib is not in it (README Setup step 4)
+OK    ROS 2                        humble (sourced)
+OK    colcon                       found
+
+== CAN
+WARN  module slcan                 installed, not loaded
+WARN  module gs_usb                installed, not loaded
+OK    slcand                       found
+SKIP  interface can1               not there (CAN adapter unplugged, or slcand not started)
+
+== devices
+OK    udev rules                   installed
+OK    motor bus (RS-485)           /dev/Unitree -> /dev/ttyUSB0
+OK    CAN adapter                  /dev/CANable -> /dev/ttyACM0
+OK    body IMU                     /dev/Xsens -> /dev/ttyUSB2
+SKIP  safety board                 /dev/esp32_safety not there (unplugged?)
+OK    pad receiver (F710)          046d:c21f Logitech, Inc. F710 Wireless Gamepad [XInput Mode]
+OK    depth camera (Orbbec)        2bc5:080b Orbbec 3D Technology International, Inc Orbbec Gemini 335Lg
+OK    microphone (ReSpeaker)       2886:001a Seeed Technology Co., Ltd. reSpeaker XVF3800 4-Mic Array
+OK    capture devices              21: card 0: respeaker [reSpeaker XVF3800 4-Mic Array];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];card 2: APE [NVIDIA Jetson Orin Nano APE];
+SKIP  LiDAR                        pass --lidar-ip ADDR
+
+0 failed, 4 warnings

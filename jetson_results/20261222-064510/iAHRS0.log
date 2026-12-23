@@ -1,0 +1,7 @@
+settings now:
+  b2=115200
+  sd=0xDD
+  so=1
+  sp=0
+  version: 
+recorded in ~/humanoid/humanoid-controller/build/jetson_results/20261222-064510/iAHRS0_before.txt

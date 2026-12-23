@@ -1,0 +1,7 @@
+# iAHRS settings before any change; tools/iahrs_setup restore writes them back
+device=/dev/iAHRS1
+version=
+b2=115200
+sd=0x0
+so=0
+sp=100

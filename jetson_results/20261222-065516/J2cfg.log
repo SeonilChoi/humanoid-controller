@@ -1,0 +1,7 @@
+-- Default C++ standard: 201703
+-- C++ standard sufficient: Minimal required 17, currently defined: 17
+-- Found Python3: /usr/bin/python3 (found version "3.10.12") found components: Interpreter 
+-- arti_h1: no Olaf parity fixture in arti_h1/fixtures (see arti_h1/gen_olaf_parity_fixture.py); test_olaf_parity is built but not registered
+-- Configuring done
+-- Generating done
+-- Build files have been written to: ~/humanoid/humanoid-controller/build/_jetson
