@@ -17,7 +17,7 @@
 // the physical pad always takes over (ArtiH1::olaf_update_mode).
 //
 // Parameters:
-//   robot_config_file          robot yaml (robot_olaf.yaml)
+//   robot_config_file          robot yaml (robot.yaml)
 //   model_file                 walking ONNX instead of the robot yaml model_file, "" = the yaml
 //   observe                    home, hold the default pose, print the observation
 //   no_torque                  home, legs limp, homing offset report

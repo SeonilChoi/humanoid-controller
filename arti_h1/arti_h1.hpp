@@ -32,7 +32,7 @@ namespace robot {
 
 class ArtiH1 : public Robot {
 public:
-    // config_file: robot yaml (robot_olaf.yaml). model_file: walking ONNX instead of the yaml model_file (parameter
+    // config_file: robot yaml (robot.yaml). model_file: walking ONNX instead of the yaml model_file (parameter
     // model_file); empty = the yaml. Hardware from the caller (ROS 2 controller node: io over the hardware nodes'
     // topics, safety_io over the safety_link node). io.motors == nullptr = sensors only (parameter imu_test_only):
     // only the IMU test below can run. safety_io == nullptr = no safety link.

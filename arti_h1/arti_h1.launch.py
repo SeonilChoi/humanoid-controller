@@ -2,7 +2,7 @@
 
     cd ~/humanoid_controller/build
     ros2 launch humanoid_controller arti_h1.launch.py
-    ros2 launch humanoid_controller arti_h1.launch.py robot_config:=../config/arti_h1/robot_olaf.yaml \
+    ros2 launch humanoid_controller arti_h1.launch.py robot_config:=../config/arti_h1/robot.yaml \
         safety_link:=../config/arti_h1/safety_link.yaml
 
 Nodes: motor_bus, imu, joy, safety_link (only with a safety link config), arti_h1_controller.
@@ -87,7 +87,7 @@ def _setup(context):
 def generate_launch_description():
     args = [
         ("workdir", "", "base of relative paths and the container's working directory (default: cwd)"),
-        ("robot_config", "../config/arti_h1/robot_olaf.yaml", "robot yaml"),
+        ("robot_config", "../config/arti_h1/robot.yaml", "robot yaml"),
         ("params", "../config/arti_h1/ros2.yaml", "node parameters"),
         ("safety_link", "", "safety_link.yaml; default robot yaml safety_link_config_file; none = no safety link"),
         ("imu_test_only", "false", "IMU test only"),

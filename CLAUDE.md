@@ -132,7 +132,7 @@ each policy's control input g** instead of joint targets. Keep this structure wh
 - Any change here must keep the training side consistent: the stand policy trains from walk-policy switch states
   (`switch_bank_file`, `reset_walk_pose_fraction`) and the walk policy from the standing pose at `walk_start_phase`.
 
-## 5. Configuration (`config/arti_h1/robot_olaf.yaml`)
+## 5. Configuration (`config/arti_h1/robot.yaml`)
 
 | Key | Value | Must match |
 |---|---|---|
@@ -149,7 +149,7 @@ each policy's control input g** instead of joint targets. Keep this structure wh
 | `olaf.actuator_rate`, `action_lowpass_hz`, `action_rate_limit` | 600 Hz, 37.5 Hz, 5.24 rad/s | sim dt, `action_lowpass_hz`, `action_rate_limit` |
 | `olaf.thermal_clip` | [70, 85] | `thermal_clip` |
 | `olaf.contact_tolerance`, `olaf.ekf.*` | 0.012 m, noise values, `freeze_gyro_bias_z: true` | `est_contact_tolerance`, `ekf_*`, `ekf_freeze_gyro_bias_z` |
-| `foots[].offset`, `sensors[].translation` | sole (−0.026, 0, −0.051), IMU (0.04688, 0, 0.34667) | `ARTI_H1_*_FOOT_OFFSET_FROM_FOOT_LINK`, IMU offset |
+| `foots[].offset`, `sensors[].translation` | sole (−0.02587, 0, −0.05334), IMU (0.04688, 0, 0.3126) | `ARTI_H1_*_FOOT_OFFSET_FROM_FOOT_LINK`, IMU offset |
 
 Motor homing and joint zero (−20/40/−20 deg) are in `motor.yaml`; do not change them for Olaf.
 

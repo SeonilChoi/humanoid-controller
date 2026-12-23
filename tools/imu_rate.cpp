@@ -7,7 +7,7 @@
 // Axes and signs are a separate check, by eye, with imu_check.
 //
 // Usage (from build/):
-//   ./tools/imu_rate ../config/arti_h1/sensor.yaml ../config/arti_h1/robot_olaf.yaml [--seconds S]
+//   ./tools/imu_rate ../config/arti_h1/sensor.yaml ../config/arti_h1/robot.yaml [--seconds S]
 // Exit code: 0 pass, 1 fail, 2 error.
 
 #include <chrono>

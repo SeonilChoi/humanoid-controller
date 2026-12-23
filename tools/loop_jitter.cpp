@@ -10,7 +10,7 @@
 // The servo loop numbers are printed for the record; they do not decide pass / fail.
 //
 // Usage (from build/):
-//   ./tools/loop_jitter ../config/arti_h1/robot_olaf.yaml ../config/arti_h1/safety_link.yaml
+//   ./tools/loop_jitter ../config/arti_h1/robot.yaml ../config/arti_h1/safety_link.yaml
 //                       [--seconds S] [--out file.csv] [--no-policy]
 // Run it once on an idle computer and once with the other on-board programs busy (speech synthesis, bridge).
 // Exit code: 0 pass, 1 fail, 2 error.

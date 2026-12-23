@@ -10,7 +10,7 @@
 </link>
 
 <joint name="trunk_frame" type="fixed">
-    <origin xyz="0 0 0.32367" rpy="0 0 0" />
+    <origin xyz="0 0 0.2896" rpy="0 0 0" />
     <parent link="pelvis" />
     <child link="trunk" />
     <axis xyz="0 0 0"/>
@@ -18,7 +18,7 @@
 
 <link name="pelvis">
     <inertial>
-        <origin xyz="0.00128 0.00093 0.38074" rpy="0 0 0" />
+        <origin xyz="0.00128 0.00093 0.34666" rpy="0 0 0" />
         <mass value="6.57351" />
         <inertia ixx="0.04460825552" ixy="-0.00183270488" ixz="-0.00061250625" iyy="0.04985348035" iyz="0.00019934289" izz="0.05624649428" />
     </inertial>
@@ -37,7 +37,7 @@
 </link>
 
 <joint name="left_hip_yaw" type="revolute">
-    <origin xyz="0 0.07 0.31707" rpy="0 0 0" />
+    <origin xyz="0 0.07 0.28299" rpy="0 0 0" />
     <parent link="pelvis" />
     <child link="left_hip_rotation" />
     <axis xyz="0 0 -1"/>
@@ -220,7 +220,7 @@
 </link>
 
 <joint name="right_hip_yaw" type="revolute">
-    <origin xyz="0 -0.07 0.31707" rpy="0 0 3.141592" />
+    <origin xyz="0 -0.07 0.28299" rpy="0 0 3.141592" />
     <parent link="pelvis" />
     <child link="right_hip_rotation" />
     <axis xyz="0 0 -1"/>
@@ -395,6 +395,141 @@
 </joint>
 
 <link name="right_foot">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="imu_frame" type="fixed">
+    <origin xyz="0.04688 0 0.3126" rpy="0 0 0" />
+    <parent link="pelvis" />
+    <child link="imu_link" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="imu_link">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="camera_frame" type="fixed">
+    <origin xyz="0.1319 0.0475 0.33113" rpy="0 0 0" />
+    <parent link="pelvis" />
+    <child link="camera_link" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="camera_link">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="lidar_frame" type="fixed">
+    <origin xyz="-0.026 -0.00001 0.44429" rpy="0 0 0" />
+    <parent link="pelvis" />
+    <child link="lidar_link" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="lidar_link">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="left_foot_imu_frame" type="fixed">
+    <origin xyz="-0.066 0 -0.0335" rpy="0 0 -1.5707963" />
+    <parent link="left_foot_link" />
+    <child link="left_foot_imu_link" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="left_foot_imu_link">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="right_foot_imu_frame" type="fixed">
+    <origin xyz="-0.066 0 -0.0335" rpy="0 0 -1.5707963" />
+    <parent link="right_foot_link" />
+    <child link="right_foot_imu_link" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="right_foot_imu_link">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="camera_depth_optical_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="-1.5707963 0 -1.5707963" />
+    <parent link="camera_link" />
+    <child link="camera_depth_optical_frame" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="camera_depth_optical_frame">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="camera_color_joint" type="fixed">
+    <origin xyz="0 -0.02375 0" rpy="0 0 0" />
+    <parent link="camera_link" />
+    <child link="camera_color_frame" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="camera_color_frame">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="camera_color_optical_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="-1.5707963 0 -1.5707963" />
+    <parent link="camera_color_frame" />
+    <child link="camera_color_optical_frame" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="camera_color_optical_frame">
+    <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <mass value="1e-9" />
+        <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+</link>
+
+<joint name="lidar_imu_joint" type="fixed">
+    <origin xyz="-0.007698 -0.014655 0.00667" rpy="0 0 0" />
+    <parent link="lidar_link" />
+    <child link="lidar_imu_link" />
+    <axis xyz="0 0 0"/>
+</joint>
+
+<link name="lidar_imu_link">
     <inertial>
         <origin xyz="0 0 0" rpy="0 0 0" />
         <mass value="1e-9" />

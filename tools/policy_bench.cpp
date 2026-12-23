@@ -5,7 +5,7 @@
 // Pass: the slowest update of each model is shorter than the control period (policy.control_dt).
 //
 // Usage (from build/, like the controller: the yaml's relative paths resolve from there):
-//   ./tools/policy_bench ../config/arti_h1/robot_olaf.yaml [--runs N] [--warmup N] [--out file.csv]
+//   ./tools/policy_bench ../config/arti_h1/robot.yaml [--runs N] [--warmup N] [--out file.csv]
 // Exit code: 0 pass, 1 fail, 2 error.
 
 #include <chrono>

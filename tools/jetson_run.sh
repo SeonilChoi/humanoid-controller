@@ -177,7 +177,7 @@ else
 fi
 
 TOOLS="$BUILD_DIR/tools"
-ROBOT="../config/arti_h1/robot_olaf.yaml"
+ROBOT="../config/arti_h1/robot.yaml"
 SAFETY="../config/arti_h1/safety_link.yaml"
 
 # ---- J3, J4 ----------------------------------------------------------------------------------------------------------

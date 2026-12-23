@@ -50,7 +50,7 @@ sensors:
   - name: imu_body
     index: 0
     frame: pelvis
-    translation: [0.04688, 0.0, 0.34667]
+    translation: [0.04688, 0.0, 0.3126]
     orientation: [0.0, 0.0, 0.0, 1.0]
 
 # Sole centre in each foot link (ARTI_H1_*_FOOT_OFFSET_FROM_FOOT_LINK); used by the olaf state estimate.

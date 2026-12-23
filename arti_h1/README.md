@@ -14,7 +14,7 @@ robot interfaces, hardware nodes, bench tools) are described in the top-level `R
 | `arti_h1/robot.cmake` | everything ARTI-H1 builds: safety link, robot class, tests, nodes, launch install (included by the top-level `CMakeLists.txt`) |
 | `hardware/safety/` | ESP32 safety link, host side (frame codec from humanoid-interfaces `safety_frame/`), with its tests (`test_safety_*.cpp`) |
 | `msg/SafetyHostState.msg` | safety-link host state (SafetyStatus is in humanoid_interfaces) |
-| `config/arti_h1/` | `robot_olaf.yaml` (robot yaml), `motor.yaml`, `sensor.yaml`, `joy_f710.yaml` (pad in use), `joy_dualsense.yaml` (fallback pad), `safety_link.yaml`, `ros2.yaml`, `robot.urdf`, the two ONNX policies, `olaf_walk_keys.yaml`, `sysid.yaml` and `sysid_motion_292.yaml` (sysid tests) |
+| `config/arti_h1/` | `robot.yaml` (robot yaml), `motor.yaml`, `sensor.yaml`, `joy_f710.yaml` (pad in use), `joy_dualsense.yaml` (fallback pad), `safety_link.yaml`, `ros2.yaml`, `robot.urdf`, the two ONNX policies, `olaf_walk_keys.yaml`, `sysid.yaml` and `sysid_motion_292.yaml` (sysid tests) |
 | `tools/sysid.cpp`, `tools/comm_timeout.md` | ARTI-H1 joint system identification; the command-timeout procedure for the shared `tools/comm_timeout.cpp` |
 | `tools/jetson_check.sh`, `tools/policy_bench.cpp`, `tools/loop_jitter.cpp`, `tools/imu_rate.cpp`, `tools/i3_link_check.py`, `tools/timing_stats.hpp` | on-board computer experiments (below) |
 | `config/arti_h1/zenoh_bridge.json5`, `requirements/systemd/`, `requirements/install-services.sh` | Zenoh-ROS 2 bridge config; start-up services |
@@ -26,7 +26,7 @@ Branch `arti-h1` runs the Olaf method (arXiv 2512.16705; training project
 only. The robot class runs as the component `humanoid_controller::ArtiH1ControllerNode` (`arti_h1_controller`) next
 to the hardware nodes and the ESP32 safety link node (`humanoid_controller::SafetyLinkNode`, `safety_link`), all in
 one container (`arti_h1/arti_h1.launch.py`, parameters `config/arti_h1/ros2.yaml`, robot yaml
-`config/arti_h1/robot_olaf.yaml`). The control loop runs in the node's own thread (steady clock,
+`config/arti_h1/robot.yaml`). The control loop runs in the node's own thread (steady clock,
 `policy.control_dt`, 50 Hz); the ESP32 heartbeat counter advances only from that loop. `humanoid_interfaces`
 must be in the same colcon workspace: link the whole humanoid-interfaces checkout (branch `arti-h1`) into `src/`,
 colcon finds the package in `ros2/humanoid_interfaces`.
@@ -46,7 +46,7 @@ ros2 launch humanoid_controller arti_h1.launch.py imu_test_only:=true          #
 
 | Launch argument | Parameter (`arti_h1_controller`) | Meaning |
 |---|---|---|
-| `robot_config:=F` | `robot_config_file` | robot yaml (default `robot_olaf.yaml`) |
+| `robot_config:=F` | `robot_config_file` | robot yaml (default `robot.yaml`) |
 | `model_file:=F` | `model_file` | walking ONNX instead of the yaml `model_file` (the log file name gets the model name) |
 | `observe:=true` | `observe` | home, hold the default pose, print the observation at 5 Hz |
 | `no_torque:=true` | `no_torque` | home-offset check on the jig, below |
@@ -121,7 +121,7 @@ Stick mapping:
 
 The CSV adds the columns `olaf_walk`, `est_*`, `path_*`, `contact_l/r` and `g0..g3`. The ONNX files come from
 `scripts/export_onnx.py` in the training project (`agent_olaf_walk.onnx`, `agent_olaf_stand.onnx`,
-`olaf_walk_keys.yaml`). Only the two models `robot_olaf.yaml` names are kept in `config/arti_h1/`.
+`olaf_walk_keys.yaml`). Only the two models `robot.yaml` names are kept in `config/arti_h1/`.
 
 I3 (`humanoid_interfaces` 1.0): the controller subscribes `/humanoid/joy_command` and `/humanoid/gateway_heartbeat`
 and publishes `/humanoid/robot_status` (every control tick), `/humanoid/policy_switched` and
@@ -190,7 +190,7 @@ Pass: the build ends without error and every test passes (`timing_stats`, `safet
 **J3 policy inference time.** Loads the walking and the standing model of the robot yaml through the controller's
 own `OnnxPolicy` and times 5000 updates on random observations.
 ```bash
-./tools/policy_bench ../config/arti_h1/robot_olaf.yaml --out policy_bench.csv
+./tools/policy_bench ../config/arti_h1/robot.yaml --out policy_bench.csv
 ```
 ```
 model   obs   load_ms   mean_ms    p50_ms    p99_ms    max_ms  result
@@ -208,7 +208,7 @@ echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governo
 ```
 ```bash
 tegrastats --interval 1000 --logfile tegrastats_idle.log &     # temperature and power next to it
-./tools/loop_jitter ../config/arti_h1/robot_olaf.yaml ../config/arti_h1/safety_link.yaml --out loop_idle.csv
+./tools/loop_jitter ../config/arti_h1/robot.yaml ../config/arti_h1/safety_link.yaml --out loop_idle.csv
 kill %1
 ```
 ```
@@ -224,7 +224,7 @@ servo row is for the record.
 **J5 the same while the speaker program synthesises.** In a second terminal start the load, then repeat J4:
 ```bash
 ~/humanoid-behavior/.venv/bin/python ~/humanoid-behavior/tools/speech_bench.py --repeat 1 --loop 90   # terminal 2
-./tools/loop_jitter ../config/arti_h1/robot_olaf.yaml ../config/arti_h1/safety_link.yaml --out loop_speech.csv
+./tools/loop_jitter ../config/arti_h1/robot.yaml ../config/arti_h1/safety_link.yaml --out loop_speech.csv
 ```
 Pass: as J4. If it fails, lower the speaker program's thread count and repeat (`speech_bench.py --threads 1,2,4`
 shows what each count costs).
@@ -232,7 +232,7 @@ shows what each count costs).
 **J6 body IMU.** `imu_check` for the axes and signs by eye (tilt and turn the sensor), `imu_rate` for dropouts:
 ```bash
 ./tools/imu_check ../config/arti_h1/sensor.yaml
-./tools/imu_rate ../config/arti_h1/sensor.yaml ../config/arti_h1/robot_olaf.yaml --seconds 60
+./tools/imu_rate ../config/arti_h1/sensor.yaml ../config/arti_h1/robot.yaml --seconds 60
 ```
 ```
 imu     samples   rate_hz  gap_p99_ms  gap_max_ms     tail_ms  result
@@ -401,10 +401,10 @@ input, are candidates for the next generation. The simulation needs the same sen
 - To use an iAHRS as the robot's body IMU, set the `imu_body` index in `config/arti_h1/sensor.yaml` to an
   `iahrs` entry (the iAHRS has no gyro bias command; `imu_calibration` still averages the bias in the controller).
 - DualSense fallback: set `axis_layout` in `config/arti_h1/joy_dualsense.yaml` as in the top-level README
-  (Joystick test) and point `joy_handler_config_file` in `robot_olaf.yaml` at it. F710 key check:
+  (Joystick test) and point `joy_handler_config_file` in `robot.yaml` at it. F710 key check:
   `./tools/joy_check ../config/arti_h1/joy_f710.yaml`.
 - `config/arti_h1/motor.yaml` uses the CAN interface `can1`.
-- Hardware nodes only: `ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/arti_h1/robot_olaf.yaml`.
+- Hardware nodes only: `ros2 launch humanoid_controller hardware.launch.py robot_config:=../config/arti_h1/robot.yaml`.
 
 ## Olaf parity test
 
