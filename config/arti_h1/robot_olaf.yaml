@@ -56,9 +56,9 @@ sensors:
 # Sole centre in each foot link (ARTI_H1_*_FOOT_OFFSET_FROM_FOOT_LINK); used by the olaf state estimate.
 foots:
   - name: left_foot_link
-    offset: [-0.026, 0.0, -0.051]
+    offset: [-0.02587, 0.0, -0.05334]
   - name: right_foot_link
-    offset: [-0.026, 0.0, -0.051]
+    offset: [-0.02587, 0.0, -0.05334]
 
 # Policy settings; must match ArtiH1OlafEnvCfg (arti_h1_olaf olaf_env_cfg.py).
 # ONNX input obs [1, 80] (walk) / [1, 79] (stand), see arti_h1.hpp 'olaf'; outputs "actions" (fed back as a(t)) and

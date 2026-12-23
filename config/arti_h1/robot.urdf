@@ -205,7 +205,7 @@
 </link>
 
 <joint name="left_foot_frame" type="fixed">
-    <origin xyz="-0.026 0.0 -0.051" rpy="0 0 0" />
+    <origin xyz="-0.02587 0 -0.05334" rpy="0 0 0" />
     <parent link="left_foot_link" />
     <child link="left_foot" />
     <axis xyz="0 0 0"/>
@@ -388,7 +388,7 @@
 </link>
 
 <joint name="right_foot_frame" type="fixed">
-    <origin xyz="-0.026 0.0 -0.051" rpy="0 0 0" />
+    <origin xyz="-0.02587 0 -0.05334" rpy="0 0 0" />
     <parent link="right_foot_link" />
     <child link="right_foot" />
     <axis xyz="0 0 0"/>
